@@ -1,0 +1,1224 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>南一四上國語 7～12 課：雙人輪流翻牌配對賽</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Font Awesome 圖示 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- 載入 Google Fonts 思源黑體 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow-x: hidden;
+            touch-action: manipulation;
+            background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 50%, #fdf2f8 100%);
+        }
+
+        /* 3D 翻牌容器與轉場 */
+        .flip-card {
+            perspective: 1200px;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .flip-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
+            transform-style: preserve-3d;
+        }
+        .flip-card.is-flipped .flip-card-inner,
+        .flip-card.is-matched .flip-card-inner {
+            transform: rotateY(180deg);
+        }
+        .flip-card-face {
+            position: absolute;
+            inset: 0;
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            border-radius: 1.5rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+        .flip-card-front {
+            transform: rotateY(180deg);
+        }
+
+        /* 配對成功發光彈跳 */
+        @keyframes matchPop {
+            0% { transform: rotateY(180deg) scale(1); }
+            45% { transform: rotateY(180deg) scale(1.06); }
+            100% { transform: rotateY(180deg) scale(1); }
+        }
+        .flip-card.is-matched .flip-card-inner {
+            animation: matchPop 0.4s ease-out;
+        }
+
+        /* 錯誤震動動畫 */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-8px); }
+            40% { transform: translateX(8px); }
+            60% { transform: translateX(-6px); }
+            80% { transform: translateX(6px); }
+        }
+        .animate-shake {
+            animation: shake 0.36s ease-in-out;
+        }
+
+        /* 飄字得分動畫 (+10 / -5) */
+        @keyframes floatScore {
+            0% { transform: translate(-50%, 0) scale(0.6); opacity: 1; }
+            50% { transform: translate(-50%, -28px) scale(1.2); opacity: 1; }
+            100% { transform: translate(-50%, -52px) scale(1); opacity: 0; }
+        }
+        .score-popup {
+            position: absolute;
+            top: 45%;
+            left: 50%;
+            z-index: 60;
+            font-weight: 900;
+            pointer-events: none;
+            animation: floatScore 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+            text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between text-slate-800">
+
+    <!-- 頂部控制列 -->
+    <header class="bg-white/95 backdrop-blur-md shadow-md px-3 md:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 z-30 border-b-2 border-slate-200">
+        <div class="flex items-center gap-2.5">
+            <div class="bg-indigo-600 text-white w-10 h-10 rounded-xl flex items-center justify-center text-xl shadow">
+                <i class="fa-solid fa-layer-group"></i>
+            </div>
+            <div>
+                <h1 class="text-lg md:text-2xl font-black tracking-tight text-slate-800">雙人輪流翻牌配對賽（全幅大牌桌）</h1>
+                <p class="text-xs text-slate-500 hidden sm:block">男生女生輪流計時配對同一組詞庫｜配對成功 <span class="text-emerald-600 font-black">+10 分</span>・翻錯 <span class="text-rose-600 font-black">-5 分</span>・速度更快 <span class="text-amber-600 font-black">+10 分</span></p>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <!-- 課別下拉選單 -->
+            <select id="headerLessonSelect" onchange="switchLesson(this.value)" class="px-3 py-2 bg-indigo-600 text-white font-black rounded-xl text-sm shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-400">
+                <option value="lesson7">第七課 到此「藝」遊 (12詞)</option>
+                <option value="lesson8">第八課 四季的頭髮 (12詞)</option>
+                <option value="lesson9">第九課 阿白觀察記 (13詞)</option>
+                <option value="lesson10">第十課 老鼠嫁女兒 (10詞)</option>
+                <option value="lesson11">第十一課 豆粥婆婆 (11詞)</option>
+                <option value="lesson12">第十二課 戴斗笠的地藏 (11詞)</option>
+            </select>
+
+            <!-- 每題配對組數選擇（4組=8張超大卡，6組=12張大卡） -->
+            <select id="pairCountSelect" onchange="changePairCount(this.value)" class="px-3 py-2 bg-emerald-600 text-white font-black rounded-xl text-sm shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400">
+                <option value="4" selected>4 組配對 (8張超大卡)</option>
+                <option value="6">6 組配對 (12張大卡)</option>
+            </select>
+
+            <!-- 先攻隊伍切換按鈕 -->
+            <button id="firstTeamToggleBtn" onclick="toggleFirstTeam()" class="px-3 py-2 bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-300 font-black rounded-xl text-sm shadow-sm transition flex items-center gap-1.5" title="切換每題由哪一組先上場">
+                <i class="fa-solid fa-repeat"></i> <span id="firstTeamToggleText">先攻：男生組</span>
+            </button>
+
+            <button onclick="openQuestionModal()" class="px-3 py-2 bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold rounded-xl transition flex items-center gap-1.5 text-sm shadow-sm">
+                <i class="fa-solid fa-book"></i> <span class="hidden sm:inline">管理題庫</span>
+            </button>
+            <button onclick="resetScores()" class="px-3 py-2 bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold rounded-xl transition flex items-center gap-1.5 text-sm shadow-sm">
+                <i class="fa-solid fa-rotate-right"></i> <span class="hidden sm:inline">分數歸零</span>
+            </button>
+            <button onclick="toggleFullScreen()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition flex items-center gap-1.5 text-sm shadow-sm" title="全螢幕顯示">
+                <i class="fa-solid fa-expand"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- 上方三欄計分與計時賽況橫幅 -->
+    <section class="px-3 md:px-5 pt-2.5 max-w-[1920px] w-full mx-auto">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch">
+
+            <!-- 左欄：男生組總分 + 本題秒數 -->
+            <div id="boysCardPanel" class="lg:col-span-3 bg-blue-50/95 border-4 border-blue-400 rounded-2xl px-4 py-2.5 flex items-center justify-between shadow-md transition-all">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center text-2xl shadow shrink-0">
+                        <i class="fa-solid fa-child-reaching"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <h2 class="text-xl font-black text-blue-950">男生組</h2>
+                            <span id="boysTurnTag" class="text-[11px] font-black px-2 py-0.5 rounded-full bg-blue-200 text-blue-900">第 1 棒</span>
+                        </div>
+                        <div class="text-xs md:text-sm font-black text-blue-700 mt-0.5 flex items-center gap-1">
+                            <i class="fa-solid fa-stopwatch"></i> 本題時間：<span id="boysRoundTimeDisplay" class="underline decoration-blue-300">尚未上場</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="hidden sm:flex flex-col gap-1">
+                        <button onclick="manualScore('boys', 5)" class="px-2 py-0.5 bg-blue-200 hover:bg-blue-300 text-blue-900 text-xs font-black rounded">+5</button>
+                        <button onclick="manualScore('boys', -5)" class="px-2 py-0.5 bg-rose-200 hover:bg-rose-300 text-rose-900 text-xs font-black rounded">-5</button>
+                    </div>
+                    <div class="text-right bg-white px-3.5 py-1 rounded-xl border-2 border-blue-200 shadow-inner">
+                        <div class="text-[10px] font-bold text-blue-600">總積分</div>
+                        <div id="boysScore" class="text-3xl md:text-4xl font-black text-blue-700 tabular-nums leading-none">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 中欄：即時碼錶 + 回合狀態 + 主要控制按鈕 -->
+            <div class="lg:col-span-6 bg-white border-4 border-indigo-300 rounded-2xl px-4 py-2 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 shadow-md">
+                <div class="flex items-center gap-3">
+                    <div class="bg-slate-900 text-amber-400 px-4 py-1.5 rounded-2xl border-2 border-slate-700 shadow-inner text-center min-w-[130px]">
+                        <div class="text-[10px] font-bold text-slate-400 tracking-widest uppercase">本棒計時碼錶</div>
+                        <div id="stopwatchDisplay" class="text-3xl md:text-4xl font-black tabular-nums tracking-tight leading-tight">00.0 <span class="text-base font-bold text-amber-200">秒</span></div>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-1.5 mb-0.5">
+                            <span id="lessonBadge" class="px-2.5 py-0.5 bg-indigo-600 text-white text-xs font-black rounded-md">第七課 到此「藝」遊</span>
+                            <span id="matchProgressBadge" class="px-2.5 py-0.5 bg-emerald-100 text-emerald-900 text-xs font-black rounded-md border border-emerald-300">進度：0 / 4 組</span>
+                        </div>
+                        <div id="turnStatusText" class="text-sm md:text-base font-black text-slate-800">
+                            準備就緒！請點擊右側按鈕開始第 1 題
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 主要流程控制按鈕（開始第1棒 / 換第2棒 / 下一題） -->
+                <div class="w-full sm:w-auto flex justify-end shrink-0">
+                    <button id="mainActionBtn" onclick="handleMainAction()" class="w-full sm:w-auto px-5 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-black text-base md:text-lg rounded-2xl shadow-lg transform active:scale-95 transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-play"></i> <span>開始第 1 題（男生組）</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 右欄：女生組總分 + 本題秒數 -->
+            <div id="girlsCardPanel" class="lg:col-span-3 bg-rose-50/95 border-4 border-rose-400 rounded-2xl px-4 py-2.5 flex items-center justify-between shadow-md transition-all">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-11 h-11 rounded-2xl bg-rose-600 text-white flex items-center justify-center text-2xl shadow shrink-0">
+                        <i class="fa-solid fa-child-dress"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <h2 class="text-xl font-black text-rose-950">女生組</h2>
+                            <span id="girlsTurnTag" class="text-[11px] font-black px-2 py-0.5 rounded-full bg-rose-200 text-rose-900">第 2 棒</span>
+                        </div>
+                        <div class="text-xs md:text-sm font-black text-rose-700 mt-0.5 flex items-center gap-1">
+                            <i class="fa-solid fa-stopwatch"></i> 本題時間：<span id="girlsRoundTimeDisplay" class="underline decoration-rose-300">尚未上場</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="hidden sm:flex flex-col gap-1">
+                        <button onclick="manualScore('girls', 5)" class="px-2 py-0.5 bg-rose-200 hover:bg-rose-300 text-rose-900 text-xs font-black rounded">+5</button>
+                        <button onclick="manualScore('girls', -5)" class="px-2 py-0.5 bg-slate-200 hover:bg-slate-300 text-slate-900 text-xs font-black rounded">-5</button>
+                    </div>
+                    <div class="text-right bg-white px-3.5 py-1 rounded-xl border-2 border-rose-200 shadow-inner">
+                        <div class="text-[10px] font-bold text-rose-600">總積分</div>
+                        <div id="girlsScore" class="text-3xl md:text-4xl font-black text-rose-700 tabular-nums leading-none">0</div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <!-- 中央：單一全幅超大翻牌舞台 -->
+    <main class="flex-1 flex flex-col p-2.5 md:p-4 max-w-[1920px] w-full mx-auto min-h-0">
+        <section id="arenaBoard" class="flex-1 bg-white/95 border-4 border-slate-300 rounded-3xl p-3 md:p-5 flex flex-col justify-between shadow-xl relative overflow-hidden">
+
+            <!-- 牌桌頂部提示條 -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2 border-b-2 border-slate-100">
+                <div id="arenaTeamIndicator" class="text-base md:text-xl font-black text-slate-700 flex items-center gap-2">
+                    <i class="fa-solid fa-cards text-indigo-600"></i> 全幅大牌桌（等待開始）
+                </div>
+                <div class="flex items-center gap-2 text-xs md:text-sm font-black">
+                    <span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 border border-amber-300">黃卡＝圈詞</span>
+                    <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 border border-slate-300">白卡＝意思解釋</span>
+                </div>
+            </div>
+
+            <!-- 卡牌網格容器（全寬超大卡片） -->
+            <div id="cardsGrid" class="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-3 md:gap-4 min-h-[380px]">
+                <div class="col-span-full flex flex-col items-center justify-center text-center p-6 bg-slate-50 rounded-3xl border-2 border-dashed border-slate-300">
+                    <div class="w-20 h-20 rounded-3xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-4xl mb-4 shadow-sm">
+                        <i class="fa-solid fa-clone"></i>
+                    </div>
+                    <h3 class="text-2xl md:text-3xl font-black text-slate-800 mb-2">全幅大牌桌・男女輪流計時挑戰賽</h3>
+                    <p class="text-base md:text-lg text-slate-600 font-bold max-w-2xl leading-relaxed">
+                        1. 每題抽出同一組圈詞，由 <span class="text-blue-600">男生組</span> 與 <span class="text-rose-600">女生組</span> 輪流挑戰（第二棒會重新洗牌）。<br>
+                        2. 雙方都完成後，速度較快的一方直接獲得 <span class="text-amber-600 font-black">+10 分</span> 速度獎勵！
+                    </p>
+                </div>
+            </div>
+
+            <!-- 單題雙方完賽結算覆蓋層 -->
+            <div id="roundResultOverlay" class="hidden absolute inset-0 bg-slate-900/75 backdrop-blur-sm z-40 flex items-center justify-center p-4">
+                <div class="bg-white rounded-3xl border-4 border-amber-400 shadow-2xl max-w-2xl w-full p-6 md:p-8 text-center">
+                    <div class="inline-block px-4 py-1 rounded-full bg-amber-100 text-amber-900 font-black text-sm mb-2">
+                        <i class="fa-solid fa-flag-checkered mr-1"></i> 本題雙人速度對決結算
+                    </div>
+                    <h3 id="resultWinnerTitle" class="text-3xl md:text-4xl font-black text-slate-900 mb-5">
+                        男生組速度更快 +10 分！
+                    </h3>
+
+                    <div class="grid grid-cols-2 gap-4 mb-6">
+                        <div id="resultBoysBox" class="p-4 rounded-2xl bg-blue-50 border-2 border-blue-300">
+                            <div class="text-base font-black text-blue-900 mb-1">👦 男生組耗時</div>
+                            <div id="resultBoysTime" class="text-3xl md:text-4xl font-black text-blue-700 tabular-nums">0.0 秒</div>
+                            <div id="resultBoysBonus" class="text-xs font-black text-blue-600 mt-1">-</div>
+                        </div>
+                        <div id="resultGirlsBox" class="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300">
+                            <div class="text-base font-black text-rose-900 mb-1">👧 女生組耗時</div>
+                            <div id="resultGirlsTime" class="text-3xl md:text-4xl font-black text-rose-700 tabular-nums">0.0 秒</div>
+                            <div id="resultGirlsBonus" class="text-xs font-black text-rose-600 mt-1">-</div>
+                        </div>
+                    </div>
+
+                    <button onclick="startNewQuestionRound()" class="w-full py-4 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xl md:text-2xl rounded-2xl shadow-xl transform active:scale-95 transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-forward"></i> 換下一組同學・開始下一題
+                    </button>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- 全螢幕浮動提示訊息 -->
+    <div id="toastBanner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-4">
+        <div id="toastContent" class="px-6 py-3 rounded-2xl shadow-2xl font-black text-xl md:text-2xl text-white flex items-center gap-3">
+        </div>
+    </div>
+
+    <!-- 圈詞題庫管理彈窗 -->
+    <div id="questionModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-2xl w-full p-6 flex flex-col max-h-[90vh]">
+            <div class="flex items-center justify-between border-b pb-3 mb-4">
+                <h3 class="text-2xl font-black text-slate-800 flex items-center gap-2">
+                    <i class="fa-solid fa-book-open text-indigo-600"></i> 圈詞題庫管理
+                </h3>
+                <button onclick="closeQuestionModal()" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-bold">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- 新增圈詞表單 -->
+            <div class="bg-indigo-50 p-4 rounded-2xl mb-4 border border-indigo-100">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <h4 class="font-bold text-indigo-900 text-sm">新增自訂圈詞到目前課次</h4>
+                    <div class="flex items-center gap-1.5">
+                        <input id="newLessonNameInput" type="text" placeholder="新課次名稱（如：第十三課）" class="px-2.5 py-1 text-xs rounded-lg border border-emerald-300 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <button onclick="createNewLesson()" class="text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition flex items-center gap-1 whitespace-nowrap">
+                            <i class="fa-solid fa-folder-plus"></i> 建立新課次
+                        </button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input id="newWordInput" type="text" placeholder="輸入圈詞（如：一散千里）" class="px-3 py-2 rounded-xl border border-indigo-200 font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <input id="newMeaningInput" type="text" placeholder="輸入圈詞意思解釋..." class="sm:col-span-2 px-3 py-2 rounded-xl border border-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <button onclick="addNewQuestion()" class="mt-2 w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition">
+                    <i class="fa-solid fa-plus mr-1"></i> 加入目前課次題庫
+                </button>
+            </div>
+
+            <!-- 目前圈詞列表與課次一鍵切換 -->
+            <div class="flex-1 overflow-hidden flex flex-col">
+                <div class="mb-2">
+                    <div class="text-xs font-bold text-slate-500 mb-1.5">點擊下方按鈕可隨時切換不同課次：</div>
+                    <div id="lessonTabsContainer" class="flex flex-wrap gap-2"></div>
+                </div>
+                <div id="questionList" class="space-y-2 overflow-y-auto pr-1 flex-1"></div>
+            </div>
+
+            <div class="mt-4 pt-3 border-t flex justify-end">
+                <button onclick="closeQuestionModal()" class="px-6 py-2.5 bg-slate-800 hover:bg-slate-900 text-white font-bold rounded-xl">
+                    完成並關閉
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 音效合成器 (Web Audio API，無需外部音檔)
+        // ==========================================
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function playSound(type) {
+            try {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                const now = audioCtx.currentTime;
+
+                if (type === 'flip') {
+                    // 翻牌輕快音效
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(420, now);
+                    osc.frequency.exponentialRampToValueAtTime(620, now + 0.08);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+                    osc.start(now);
+                    osc.stop(now + 0.09);
+                } else if (type === 'match') {
+                    // 配對成功音效 (+10分)
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.09);
+                    osc.frequency.setValueAtTime(783.99, now + 0.18);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                } else if (type === 'win') {
+                    // 單棒完賽或獲得 +10 分歡呼音效
+                    osc.type = 'triangle';
+                    [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
+                        osc.frequency.setValueAtTime(freq, now + i * 0.09);
+                    });
+                    gain.gain.setValueAtTime(0.28, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                } else if (type === 'error') {
+                    // 配對失敗扣分音效 (-5分)
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(185, now);
+                    osc.frequency.linearRampToValueAtTime(115, now + 0.22);
+                    gain.gain.setValueAtTime(0.22, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                    osc.start(now);
+                    osc.stop(now + 0.25);
+                }
+            } catch (e) {
+                console.warn('音效播放受限', e);
+            }
+        }
+
+        // ==========================================
+        // 2. 南一版四上 第 7～12 課完整圈詞題庫資料庫
+        // ==========================================
+        const lesson7Questions = [
+            { word: '古色古香', meaning: '東西或建築看起來很有古代的風味，讓人覺得既典雅又有歷史感。' },
+            { word: '眼睛為之一亮', meaning: '看到特別美好或新奇的事物時，突然覺得很有精神、非常驚喜。' },
+            { word: '藍染', meaning: '一種傳統的手工藝，用天然的藍色植物染料，把白布染出漂亮的藍色花紋。' },
+            { word: '琉璃', meaning: '一種像水晶或玉石一樣亮晶晶、五顏六色的美麗工藝品。' },
+            { word: '目不轉睛', meaning: '眼睛一動也不動地專心看著，連眨眼都捨不得。' },
+            { word: '流連忘返', meaning: '覺得風景太美或太好玩了，讓人捨不得回家。' },
+            { word: '不禁', meaning: '心裡忍不住、沒辦法控制自己（例如：不禁笑了出來）。' },
+            { word: '傳統', meaning: '從很久以前一直流傳到現在的習俗、方法或文化。' },
+            { word: '值得', meaning: '很有意義、很有價值，讓人覺得去做或去欣賞非常划算。' },
+            { word: '寶藏', meaning: '珍貴而有價值的東西，也用來指值得大家愛護的文化資產。' },
+            { word: '智慧', meaning: '聰明才智與解決問題的能力（例如：古人的生活智慧）。' },
+            { word: '工藝', meaning: '需要靈巧雙手和專業技術才能做出來的精緻物品。' }
+        ];
+
+        const lesson8Questions = [
+            { word: '陣陣', meaning: '一陣又一陣，形容風、聲音或氣味連續不斷地傳來。' },
+            { word: '眼眶', meaning: '眼睛周圍的邊緣部分（例如：感動得熱淚盈眶）。' },
+            { word: '臉龐', meaning: '臉部的輪廓和模樣。' },
+            { word: '滑雪板', meaning: '滑雪時踩在腳底下的長條形滑行工具。' },
+            { word: '辮子', meaning: '把頭髮分成幾股交叉編成的長條狀髮型。' },
+            { word: '一散千里', meaning: '形容範圍非常廣大，一眼望去無邊無際。' },
+            { word: '蒲公英', meaning: '一種野花，果實成熟後會變成白色絨球，風一吹就會飛散到各地。' },
+            { word: '降落傘', meaning: '從高空跳下時用來減慢下降速度的傘具，蒲公英的種子就像小降落傘。' },
+            { word: '旅行', meaning: '離開自己住的地方，到別處去遊玩或移動。' },
+            { word: '拜訪', meaning: '特地去探望別人或到某個地方參觀。' },
+            { word: '草原', meaning: '長滿青草、一望無際的大片平地。' },
+            { word: '翩翩起舞', meaning: '形容像蝴蝶或花朵一樣輕快優美地跳舞。' }
+        ];
+
+        const lesson9Questions = [
+            { word: '急促', meaning: '速度很快、時間很短，讓人覺得很匆忙（例如：呼吸急促）。' },
+            { word: '振動', meaning: '物體快速地來回抖動或搖動。' },
+            { word: '碎步', meaning: '步伐很小、走得很快的樣子。' },
+            { word: '舞者', meaning: '正在跳舞或專門表演舞蹈的人。' },
+            { word: '求偶', meaning: '動物為了吸引異性成為伴侶而做的叫聲或動作。' },
+            { word: '黃褐色', meaning: '黃色中帶有一點咖啡色的顏色。' },
+            { word: '巧克力色', meaning: '像巧克力一樣深咖啡的顏色。' },
+            { word: '塑膠', meaning: '一種用化學原料做成的輕便材料，常拿來做玩具或杯子。' },
+            { word: '繞圈', meaning: '沿著圓形或相同的路線一圈一圈地移動。' },
+            { word: '雷池', meaning: '比喻不能隨便超過的範圍或界線（例如：不敢越雷池一步）。' },
+            { word: '招牌', meaning: '商店門口寫著店名的牌子，也用來指最拿手、最有名的特色。' },
+            { word: '豐滿', meaning: '非常充足、飽滿的樣子（例如：羽毛長得很豐滿）。' },
+            { word: '擾人', meaning: '使人覺得很煩、不舒服，打擾到別人。' }
+        ];
+
+        const lesson10Questions = [
+            { word: '鼠妞', meaning: '故事裡對年輕女孩子老鼠的可愛稱呼。' },
+            { word: '鼠郎', meaning: '故事裡對年輕男孩子老鼠的稱呼。' },
+            { word: '丈夫', meaning: '結婚後，女生對另一半男生的稱呼。' },
+            { word: '鬧哄哄', meaning: '形容許多人聚在一起，聲音非常吵雜熱鬧的樣子。' },
+            { word: '害羞', meaning: '心裡覺得不好意思、怕生而臉紅的樣子。' },
+            { word: '招架不住', meaning: '對手太厲害或事情太多，沒辦法抵擋、應付不了。' },
+            { word: '捨近求遠', meaning: '放著眼前方便的路或方法不用，反而跑到很遠的地方去尋找。' },
+            { word: '初三', meaning: '每個月的第三天，常指農曆正月初三。' },
+            { word: '既然', meaning: '表示已經確定是這樣了，通常後面會接「就……」。' },
+            { word: '隊伍', meaning: '一群人按照順序排好隊形一起行動的行列。' }
+        ];
+
+        const lesson11Questions = [
+            { word: '婆婆', meaning: '對年紀大的老奶奶的親切稱呼。' },
+            { word: '齒頰留香', meaning: '形容食物非常美味，吃完後嘴巴裡還留著香氣，讓人回味無窮。' },
+            { word: '陰森森', meaning: '形容地方又暗又冷清，讓人覺得很害怕的樣子。' },
+            { word: '面無血色', meaning: '因為太害怕、緊張或生病，臉色變得非常蒼白。' },
+            { word: '苦苦哀求', meaning: '非常難過、誠懇地不斷請求別人幫忙或原諒。' },
+            { word: '草蓆', meaning: '用稻草或藺草編織成的墊子，可以鋪在地上或床上。' },
+            { word: '栗子', meaning: '一種秋天成熟的堅果，外殼有刺，果肉香甜可以煮來吃。' },
+            { word: '藍蟹', meaning: '外殼呈現青藍色的螃蟹。' },
+            { word: '紛紛', meaning: '形容許多人或東西接二連三地出現或行動。' },
+            { word: '水缸', meaning: '用陶土或瓷做成的圓形大容器，用來裝水。' },
+            { word: '黑漆漆', meaning: '形容非常黑暗、完全看不見光亮的樣子。' }
+        ];
+
+        const lesson12Questions = [
+            { word: '貧苦', meaning: '生活非常窮困、辛苦，沒有多餘的錢財。' },
+            { word: '夫妻', meaning: '結婚在一起生活的先生和太太。' },
+            { word: '嘗嘗', meaning: '用嘴巴吃一點點，試試看食物的味道。' },
+            { word: '白茫茫', meaning: '形容一片白色、看不清楚遠方的樣子（例如：下雪後白茫茫一片）。' },
+            { word: '打算', meaning: '心裡思考計畫準備要做的事情。' },
+            { word: '祈求', meaning: '誠心向神明或上天許願，希望事情能夠順利實現。' },
+            { word: '繼續', meaning: '接著做下去，中間沒有停止。' },
+            { word: '便宜', meaning: '價錢很低、很划算，不需要花很多錢。' },
+            { word: '耐用', meaning: '東西很堅固、可以用很久都不容易壞掉。' },
+            { word: '離開', meaning: '走開、不再留在原來的地方。' },
+            { word: '傍晚', meaning: '太陽快要下山、天色漸漸變暗的黃昏時候。' }
+        ];
+
+        let lessonBank = {
+            lesson7: { name: '第七課 到此「藝」遊', items: JSON.parse(JSON.stringify(lesson7Questions)) },
+            lesson8: { name: '第八課 四季的頭髮', items: JSON.parse(JSON.stringify(lesson8Questions)) },
+            lesson9: { name: '第九課 阿白觀察記', items: JSON.parse(JSON.stringify(lesson9Questions)) },
+            lesson10: { name: '第十課 老鼠嫁女兒', items: JSON.parse(JSON.stringify(lesson10Questions)) },
+            lesson11: { name: '第十一課 豆粥婆婆', items: JSON.parse(JSON.stringify(lesson11Questions)) },
+            lesson12: { name: '第十二課 戴斗笠的地藏', items: JSON.parse(JSON.stringify(lesson12Questions)) }
+        };
+
+        // ==========================================
+        // 3. 遊戲狀態管理（輪流計時＋同題重新洗牌＋速度優勝 +10 分）
+        // ==========================================
+        let currentLessonKey = 'lesson7';
+        let questions = lessonBank[currentLessonKey].items;
+        let scores = { boys: 0, girls: 0 };
+        let pairCount = 4; // 4組(8張卡) 或 6組(12張卡)
+
+        let firstTeamPreference = 'boys'; // 每題預設先攻隊伍 ('boys' 或 'girls')
+        let activeTeam = 'boys'; // 目前正在翻牌的隊伍
+        let turnOrder = ['boys', 'girls']; // 本題兩棒順序
+        let currentTurnIdx = 0; // 0 = 第一棒, 1 = 第二棒
+
+        // 回合階段: 'IDLE' | 'PLAYING' | 'BETWEEN_TURNS' | 'ROUND_DONE'
+        let gamePhase = 'IDLE';
+        let roundNumber = 0;
+        let lessonCursor = 0;
+
+        // 本題共同題組（第一棒與第二棒使用同一組詞庫，但各自重新洗牌）
+        let currentRoundPairs = [];
+        let roundTimes = { boys: null, girls: null }; // 記錄雙方完成秒數
+
+        // 牌桌狀態
+        let boardCards = [];
+        let flippedCards = [];
+        let matchedPairCount = 0;
+        let boardLocked = false;
+
+        // 碼錶計時器
+        let stopwatchInterval = null;
+        let turnStartTime = 0;
+        let currentElapsedSec = 0;
+
+        // ==========================================
+        // 4. 輪流流程控制（第 1 題 -> 第 1 棒 -> 換棒 -> 第 2 棒 -> +10 分結算）
+        // ==========================================
+        function handleMainAction() {
+            if (gamePhase === 'IDLE' || gamePhase === 'ROUND_DONE') {
+                startNewQuestionRound();
+            } else if (gamePhase === 'BETWEEN_TURNS') {
+                startSecondTeamTurn();
+            }
+        }
+
+        function toggleFirstTeam() {
+            if (gamePhase === 'PLAYING' || gamePhase === 'BETWEEN_TURNS') {
+                showToast('本題對決進行中，請等本題結算後再切換先攻！', 'bg-amber-600');
+                return;
+            }
+            firstTeamPreference = firstTeamPreference === 'boys' ? 'girls' : 'boys';
+            updateFirstTeamToggleUI();
+            updateTurnTags();
+            updateMainActionButton();
+            const label = firstTeamPreference === 'boys' ? '男生組先攻' : '女生組先攻';
+            showToast(`已設定為「${label}」！`, 'bg-indigo-600');
+        }
+
+        function updateFirstTeamToggleUI() {
+            const btn = document.getElementById('firstTeamToggleBtn');
+            const txt = document.getElementById('firstTeamToggleText');
+            if (!btn || !txt) return;
+            if (firstTeamPreference === 'boys') {
+                btn.className = 'px-3 py-2 bg-blue-100 hover:bg-blue-200 text-blue-900 border border-blue-300 font-black rounded-xl text-sm shadow-sm transition flex items-center gap-1.5';
+                txt.textContent = '先攻：男生組';
+            } else {
+                btn.className = 'px-3 py-2 bg-rose-100 hover:bg-rose-200 text-rose-900 border border-rose-300 font-black rounded-xl text-sm shadow-sm transition flex items-center gap-1.5';
+                txt.textContent = '先攻：女生組';
+            }
+        }
+
+        function updateTurnTags() {
+            const boysTag = document.getElementById('boysTurnTag');
+            const girlsTag = document.getElementById('girlsTurnTag');
+            if (firstTeamPreference === 'boys') {
+                boysTag.textContent = '第 1 棒';
+                girlsTag.textContent = '第 2 棒';
+            } else {
+                girlsTag.textContent = '第 1 棒';
+                boysTag.textContent = '第 2 棒';
+            }
+        }
+
+        // 開始全新的一題（抽出詞組並啟動第 1 棒計時）
+        function startNewQuestionRound() {
+            if (questions.length < pairCount) {
+                showToast(`目前課次圈詞不足 ${pairCount} 個，請先新增圈詞或改選 4 組配對！`, 'bg-rose-600');
+                openQuestionModal();
+                return;
+            }
+
+            stopStopwatch();
+            document.getElementById('roundResultOverlay').classList.add('hidden');
+
+            roundNumber++;
+            turnOrder = firstTeamPreference === 'boys' ? ['boys', 'girls'] : ['girls', 'boys'];
+            currentTurnIdx = 0;
+            roundTimes = { boys: null, girls: null };
+
+            document.getElementById('boysRoundTimeDisplay').textContent = '尚未上場';
+            document.getElementById('girlsRoundTimeDisplay').textContent = '尚未上場';
+
+            // 依序抽出本題要考的圈詞組（兩棒考同一組詞）
+            currentRoundPairs = pickRoundPairs(pairCount);
+            setupAndStartTeamTurn(turnOrder[0]);
+        }
+
+        // 第 2 棒上場（沿用同一組圈詞，重新洗牌後開始計時）
+        function startSecondTeamTurn() {
+            currentTurnIdx = 1;
+            setupAndStartTeamTurn(turnOrder[1]);
+        }
+
+        function pickRoundPairs(count) {
+            const selected = [];
+            for (let i = 0; i < count; i++) {
+                selected.push(questions[(lessonCursor + i) % questions.length]);
+            }
+            lessonCursor = (lessonCursor + count) % questions.length;
+            return selected;
+        }
+
+        function setupAndStartTeamTurn(team) {
+            activeTeam = team;
+            gamePhase = 'PLAYING';
+            flippedCards = [];
+            matchedPairCount = 0;
+            boardLocked = false;
+
+            const isBoys = team === 'boys';
+            const teamName = isBoys ? '男生組' : '女生組';
+            const batonLabel = currentTurnIdx === 0 ? '第 1 棒' : '第 2 棒（已重新洗牌）';
+            const currentLessonName = lessonBank[currentLessonKey]?.name || '圈詞題庫';
+
+            document.getElementById('lessonBadge').textContent = `${currentLessonName}｜第 ${roundNumber} 題`;
+            document.getElementById('matchProgressBadge').textContent = `進度：0 / ${pairCount} 組`;
+            document.getElementById(`${team}RoundTimeDisplay`).textContent = '計時挑戰中...';
+
+            document.getElementById('turnStatusText').innerHTML = isBoys
+                ? `<span class="text-blue-700">🔵 目前輪到：男生組（${batonLabel}）</span>`
+                : `<span class="text-rose-700">🔴 目前輪到：女生組（${batonLabel}）</span>`;
+
+            document.getElementById('arenaTeamIndicator').innerHTML = isBoys
+                ? `<i class="fa-solid fa-child-reaching text-blue-600"></i> <span class="text-blue-800">男生組挑戰中（${batonLabel}）</span>`
+                : `<i class="fa-solid fa-child-dress text-rose-600"></i> <span class="text-rose-800">女生組挑戰中（${batonLabel}）</span>`;
+
+            // 高亮目前上場隊伍的面板與牌桌邊框
+            const boysPanel = document.getElementById('boysCardPanel');
+            const girlsPanel = document.getElementById('girlsCardPanel');
+            const arenaBoard = document.getElementById('arenaBoard');
+
+            if (isBoys) {
+                boysPanel.classList.add('ring-4', 'ring-blue-400', 'scale-[1.01]');
+                girlsPanel.classList.remove('ring-4', 'ring-rose-400', 'scale-[1.01]');
+                arenaBoard.className = 'flex-1 bg-blue-50/40 border-4 border-blue-400 rounded-3xl p-3 md:p-5 flex flex-col justify-between shadow-xl relative overflow-hidden';
+            } else {
+                girlsPanel.classList.add('ring-4', 'ring-rose-400', 'scale-[1.01]');
+                boysPanel.classList.remove('ring-4', 'ring-blue-400', 'scale-[1.01]');
+                arenaBoard.className = 'flex-1 bg-rose-50/40 border-4 border-rose-400 rounded-3xl p-3 md:p-5 flex flex-col justify-between shadow-xl relative overflow-hidden';
+            }
+
+            // 建立並重新洗牌本棒卡牌
+            buildShuffledBoard(currentRoundPairs);
+            renderArenaCards();
+            updateMainActionButton();
+            startStopwatch();
+        }
+
+        function buildShuffledBoard(pairs) {
+            const rawCards = [];
+            pairs.forEach((item, idx) => {
+                const pairId = `pair_${idx}`;
+                rawCards.push({ pairId, type: 'word', text: item.word, matched: false, flipped: false });
+                rawCards.push({ pairId, type: 'meaning', text: item.meaning, matched: false, flipped: false });
+            });
+
+            // 徹底隨機洗牌，確保第二棒無法背位置
+            for (let i = rawCards.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [rawCards[i], rawCards[j]] = [rawCards[j], rawCards[i]];
+            }
+
+            boardCards = rawCards.map((c, idx) => ({
+                ...c,
+                uid: `card_${Date.now()}_${idx}`
+            }));
+        }
+
+        // ==========================================
+        // 5. 全幅大牌桌渲染與翻牌互動
+        // ==========================================
+        function renderArenaCards() {
+            const grid = document.getElementById('cardsGrid');
+            grid.innerHTML = '';
+
+            // 依張數自動調整網格欄數與列數，確保填滿畫面且不捲動
+            if (pairCount === 6) {
+                grid.className = 'flex-1 grid grid-cols-3 sm:grid-cols-4 grid-rows-4 sm:grid-rows-3 gap-2.5 md:gap-3.5 min-h-[380px]';
+            } else {
+                grid.className = 'flex-1 grid grid-cols-2 sm:grid-cols-4 grid-rows-4 sm:grid-rows-2 gap-3 md:gap-4 min-h-[380px]';
+            }
+
+            const isBoys = activeTeam === 'boys';
+            const backGradient = isBoys
+                ? 'from-blue-600 to-indigo-700 border-blue-900'
+                : 'from-rose-600 to-pink-700 border-rose-900';
+            const backBadgeColor = isBoys ? 'text-blue-200' : 'text-rose-200';
+
+            boardCards.forEach((card, idx) => {
+                const cardEl = document.createElement('div');
+                cardEl.id = card.uid;
+                cardEl.className = `flip-card w-full h-full min-h-[115px] ${card.flipped ? 'is-flipped' : ''} ${card.matched ? 'is-matched' : ''}`;
+
+                cardEl.addEventListener('pointerdown', (e) => {
+                    e.preventDefault();
+                    handleCardClick(idx);
+                });
+
+                // 卡牌正面樣式（黃卡圈詞 vs 白卡解釋，解釋文字特別放大方便教室後方閱讀）
+                const isWord = card.type === 'word';
+                const frontStyle = isWord
+                    ? 'bg-gradient-to-b from-amber-100 to-amber-200 border-4 border-amber-500 text-slate-900'
+                    : 'bg-white border-4 border-slate-300 text-slate-900';
+
+                const textSizeClass = isWord
+                    ? (pairCount === 6 ? 'text-3xl sm:text-4xl lg:text-5xl font-black' : 'text-4xl sm:text-5xl lg:text-6xl font-black')
+                    : (pairCount === 6 ? 'text-xl sm:text-2xl lg:text-3xl font-extrabold leading-snug' : 'text-2xl sm:text-3xl lg:text-4xl font-extrabold leading-snug');
+
+                cardEl.innerHTML = `
+                    <div class="flip-card-inner shadow-md rounded-3xl">
+                        <!-- 蓋牌背面（超大編號，方便全班喊號碼提示） -->
+                        <div class="flip-card-face bg-gradient-to-br ${backGradient} border-b-4 text-white p-2">
+                            <span class="text-4xl sm:text-5xl md:text-6xl font-black opacity-95 drop-shadow">${idx + 1}</span>
+                            <span class="text-xs sm:text-sm font-bold ${backBadgeColor} mt-1 tracking-widest">點擊翻牌</span>
+                        </div>
+                        <!-- 翻開正面（超大字體） -->
+                        <div class="flip-card-face flip-card-front ${frontStyle} p-3 md:p-5 text-center shadow-inner overflow-hidden">
+                            <span class="px-2.5 py-0.5 rounded-full text-xs md:text-sm font-black mb-2 ${isWord ? 'bg-amber-500 text-white' : 'bg-indigo-100 text-indigo-800'}">
+                                ${isWord ? '圈詞' : '意思解釋'}
+                            </span>
+                            <div class="${textSizeClass} break-words overflow-y-auto max-h-full flex items-center justify-center px-1">
+                                ${card.text}
+                            </div>
+                        </div>
+                    </div>
+                `;
+                grid.appendChild(cardEl);
+            });
+        }
+
+        function handleCardClick(cardIndex) {
+            if (gamePhase !== 'PLAYING' || boardLocked) return;
+
+            const card = boardCards[cardIndex];
+            if (!card || card.flipped || card.matched) return;
+
+            // 翻開此張卡片
+            card.flipped = true;
+            flippedCards.push(card);
+            playSound('flip');
+
+            const cardEl = document.getElementById(card.uid);
+            if (cardEl) cardEl.classList.add('is-flipped');
+
+            // 翻滿 2 張時進行比對
+            if (flippedCards.length === 2) {
+                boardLocked = true;
+                const [c1, c2] = flippedCards;
+                const isMatch = c1.pairId === c2.pairId && c1.type !== c2.type;
+
+                if (isMatch) {
+                    // ===== 配對成功！+10 分 =====
+                    c1.matched = true;
+                    c2.matched = true;
+                    matchedPairCount++;
+                    scores[activeTeam] += 10;
+                    updateScoreDisplay();
+                    playSound('match');
+
+                    document.getElementById('matchProgressBadge').textContent = `進度：${matchedPairCount} / ${pairCount} 組`;
+
+                    [c1, c2].forEach(c => {
+                        const el = document.getElementById(c.uid);
+                        if (el) {
+                            el.classList.add('is-matched');
+                            const front = el.querySelector('.flip-card-front');
+                            if (front) {
+                                front.className = 'flip-card-face flip-card-front bg-emerald-100 border-4 border-emerald-500 text-emerald-950 p-3 md:p-5 text-center shadow-inner overflow-hidden';
+                            }
+                        }
+                    });
+
+                    spawnScorePopup(document.getElementById('arenaBoard'), '+10', 'text-emerald-500 text-5xl md:text-6xl');
+
+                    flippedCards = [];
+                    boardLocked = false;
+
+                    // 檢查本棒是否已完成全部配對
+                    if (matchedPairCount === pairCount) {
+                        handleTeamTurnCompleted();
+                    }
+                } else {
+                    // ===== 配對失敗！-5 分 =====
+                    scores[activeTeam] -= 5;
+                    updateScoreDisplay();
+                    playSound('error');
+
+                    const arenaBoard = document.getElementById('arenaBoard');
+                    arenaBoard.classList.remove('animate-shake');
+                    void arenaBoard.offsetWidth;
+                    arenaBoard.classList.add('animate-shake');
+
+                    spawnScorePopup(arenaBoard, '-5', 'text-rose-500 text-5xl md:text-6xl');
+
+                    // 停留 0.85 秒讓學生看清楚再蓋回
+                    setTimeout(() => {
+                        c1.flipped = false;
+                        c2.flipped = false;
+                        [c1, c2].forEach(c => {
+                            const el = document.getElementById(c.uid);
+                            if (el) el.classList.remove('is-flipped');
+                        });
+                        flippedCards = [];
+                        boardLocked = false;
+                    }, 850);
+                }
+            }
+        }
+
+        function spawnScorePopup(container, text, colorClasses) {
+            const pop = document.createElement('div');
+            pop.className = `score-popup ${colorClasses}`;
+            pop.textContent = text;
+            container.appendChild(pop);
+            setTimeout(() => pop.remove(), 900);
+        }
+
+        // ==========================================
+        // 6. 0.1 秒精確碼錶計時器
+        // ==========================================
+        function startStopwatch() {
+            stopStopwatch();
+            turnStartTime = performance.now();
+            currentElapsedSec = 0;
+            updateStopwatchUI(0);
+
+            stopwatchInterval = setInterval(() => {
+                currentElapsedSec = (performance.now() - turnStartTime) / 1000;
+                updateStopwatchUI(currentElapsedSec);
+            }, 100);
+        }
+
+        function stopStopwatch() {
+            if (stopwatchInterval) {
+                clearInterval(stopwatchInterval);
+                stopwatchInterval = null;
+            }
+            if (turnStartTime > 0 && gamePhase === 'PLAYING') {
+                currentElapsedSec = (performance.now() - turnStartTime) / 1000;
+            }
+            return Number(currentElapsedSec.toFixed(1));
+        }
+
+        function updateStopwatchUI(sec) {
+            const el = document.getElementById('stopwatchDisplay');
+            if (el) {
+                el.innerHTML = `${sec.toFixed(1)} <span class="text-base font-bold text-amber-200">秒</span>`;
+            }
+        }
+
+        // ==========================================
+        // 7. 單棒完賽與雙方速度對比結算（速度較快 +10 分）
+        // ==========================================
+        function handleTeamTurnCompleted() {
+            const finalSec = stopStopwatch();
+            updateStopwatchUI(finalSec);
+            roundTimes[activeTeam] = finalSec;
+
+            const teamName = activeTeam === 'boys' ? '男生組' : '女生組';
+            document.getElementById(`${activeTeam}RoundTimeDisplay`).textContent = `${finalSec.toFixed(1)} 秒`;
+            playSound('win');
+
+            if (currentTurnIdx === 0) {
+                // 第一棒完成，進入換棒等待狀態（方便老師換下一組同學上台）
+                gamePhase = 'BETWEEN_TURNS';
+                const secondTeamName = turnOrder[1] === 'boys' ? '男生組' : '女生組';
+
+                document.getElementById('turnStatusText').innerHTML = `<span class="text-emerald-700">✅ ${teamName}完成（${finalSec.toFixed(1)} 秒）！請換「${secondTeamName}」上台</span>`;
+                showToast(`⏱️ ${teamName}完成時間：${finalSec.toFixed(1)} 秒！請換${secondTeamName}！`, 'bg-indigo-600');
+                updateMainActionButton();
+            } else {
+                // 第二棒也完成，比對雙方秒數並頒發 +10 分速度獎！
+                gamePhase = 'ROUND_DONE';
+                updateMainActionButton();
+                setTimeout(() => {
+                    showRoundWinnerComparison();
+                }, 450);
+            }
+        }
+
+        function showRoundWinnerComparison() {
+            const boysTime = roundTimes.boys;
+            const girlsTime = roundTimes.girls;
+
+            const titleEl = document.getElementById('resultWinnerTitle');
+            const boysBox = document.getElementById('resultBoysBox');
+            const girlsBox = document.getElementById('resultGirlsBox');
+            const boysTimeEl = document.getElementById('resultBoysTime');
+            const girlsTimeEl = document.getElementById('resultGirlsTime');
+            const boysBonusEl = document.getElementById('resultBoysBonus');
+            const girlsBonusEl = document.getElementById('resultGirlsBonus');
+
+            boysTimeEl.textContent = `${boysTime.toFixed(1)} 秒`;
+            girlsTimeEl.textContent = `${girlsTime.toFixed(1)} 秒`;
+
+            // 重置樣式
+            boysBox.className = 'p-4 rounded-2xl bg-blue-50 border-2 border-blue-300';
+            girlsBox.className = 'p-4 rounded-2xl bg-rose-50 border-2 border-rose-300';
+            boysBonusEl.textContent = '完成配對';
+            girlsBonusEl.textContent = '完成配對';
+
+            if (boysTime < girlsTime) {
+                const diff = (girlsTime - boysTime).toFixed(1);
+                scores.boys += 10;
+                titleEl.innerHTML = `🏆 <span class="text-blue-600">男生組</span> 速度更快（快 ${diff} 秒）<br><span class="text-amber-600">獲得 +10 分速度獎勵！</span>`;
+                boysBox.className = 'p-4 rounded-2xl bg-blue-100 border-4 border-amber-400 shadow-lg scale-105';
+                boysBonusEl.innerHTML = '<span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 font-black">速度優勝 +10 分</span>';
+            } else if (girlsTime < boysTime) {
+                const diff = (boysTime - girlsTime).toFixed(1);
+                scores.girls += 10;
+                titleEl.innerHTML = `🏆 <span class="text-rose-600">女生組</span> 速度更快（快 ${diff} 秒）<br><span class="text-amber-600">獲得 +10 分速度獎勵！</span>`;
+                girlsBox.className = 'p-4 rounded-2xl bg-rose-100 border-4 border-amber-400 shadow-lg scale-105';
+                girlsBonusEl.innerHTML = '<span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-900 font-black">速度優勝 +10 分</span>';
+            } else {
+                scores.boys += 10;
+                scores.girls += 10;
+                titleEl.innerHTML = `🤝 雙方秒數完全相同！<br><span class="text-amber-600">各獲得 +10 分獎勵！</span>`;
+                boysBonusEl.textContent = '平手獎勵 +10 分';
+                girlsBonusEl.textContent = '平手獎勵 +10 分';
+            }
+
+            updateScoreDisplay();
+            playSound('win');
+            document.getElementById('turnStatusText').textContent = '本題結算完成！請換下一組同學按「開始下一題」';
+            document.getElementById('roundResultOverlay').classList.remove('hidden');
+        }
+
+        function updateMainActionButton() {
+            const btn = document.getElementById('mainActionBtn');
+            if (gamePhase === 'IDLE') {
+                const firstLabel = firstTeamPreference === 'boys' ? '男生組' : '女生組';
+                btn.disabled = false;
+                btn.className = 'w-full sm:w-auto px-5 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-black text-base md:text-lg rounded-2xl shadow-lg transform active:scale-95 transition flex items-center justify-center gap-2';
+                btn.innerHTML = `<i class="fa-solid fa-play"></i> <span>開始第 1 題（${firstLabel}）</span>`;
+            } else if (gamePhase === 'PLAYING') {
+                btn.disabled = true;
+                btn.className = 'w-full sm:w-auto px-5 py-3 bg-slate-200 text-slate-500 font-black text-base md:text-lg rounded-2xl cursor-not-allowed flex items-center justify-center gap-2';
+                btn.innerHTML = '<i class="fa-solid fa-hourglass-half animate-spin"></i> <span>計時挑戰中...</span>';
+            } else if (gamePhase === 'BETWEEN_TURNS') {
+                const secondTeam = turnOrder[1];
+                const secondLabel = secondTeam === 'boys' ? '換男生組（第 2 棒開始計時）' : '換女生組（第 2 棒開始計時）';
+                const btnColor = secondTeam === 'boys'
+                    ? 'from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 ring-blue-300'
+                    : 'from-rose-600 to-pink-600 hover:from-rose-700 hover:to-pink-700 ring-rose-300';
+                btn.disabled = false;
+                btn.className = `w-full sm:w-auto px-5 py-3 bg-gradient-to-r ${btnColor} text-white font-black text-base md:text-lg rounded-2xl shadow-xl ring-4 animate-bounce transform active:scale-95 transition flex items-center justify-center gap-2`;
+                btn.innerHTML = `<i class="fa-solid fa-forward"></i> <span>${secondLabel}</span>`;
+            } else if (gamePhase === 'ROUND_DONE') {
+                btn.disabled = false;
+                btn.className = 'w-full sm:w-auto px-5 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-base md:text-lg rounded-2xl shadow-xl ring-4 ring-emerald-300 transform active:scale-95 transition flex items-center justify-center gap-2';
+                btn.innerHTML = '<i class="fa-solid fa-play"></i> <span>開始下一題</span>';
+            }
+        }
+
+        function changePairCount(val) {
+            pairCount = parseInt(val, 10) || 4;
+            if (gamePhase === 'PLAYING' || gamePhase === 'BETWEEN_TURNS') {
+                showToast(`已切換為 ${pairCount} 組配對（將於下一題生效）`, 'bg-emerald-600');
+            } else {
+                document.getElementById('matchProgressBadge').textContent = `進度：0 / ${pairCount} 組`;
+                showToast(`已設定為每題 ${pairCount} 組配對（共 ${pairCount * 2} 張卡）`, 'bg-emerald-600');
+            }
+        }
+
+        // ==========================================
+        // 8. 分數更新、提示與全螢幕工具
+        // ==========================================
+        function updateScoreDisplay() {
+            const boysEl = document.getElementById('boysScore');
+            const girlsEl = document.getElementById('girlsScore');
+            boysEl.textContent = scores.boys;
+            girlsEl.textContent = scores.girls;
+
+            boysEl.className = `text-3xl md:text-4xl font-black tabular-nums leading-none ${scores.boys < 0 ? 'text-red-600' : 'text-blue-700'}`;
+            girlsEl.className = `text-3xl md:text-4xl font-black tabular-nums leading-none ${scores.girls < 0 ? 'text-red-600' : 'text-rose-700'}`;
+        }
+
+        function manualScore(team, delta) {
+            scores[team] += delta;
+            updateScoreDisplay();
+            const teamName = team === 'boys' ? '男生組' : '女生組';
+            const sign = delta > 0 ? `+${delta}` : `${delta}`;
+            showToast(`${teamName}手動調整分數：${sign} 分`, delta > 0 ? 'bg-emerald-600' : 'bg-rose-600');
+        }
+
+        function resetScores() {
+            scores = { boys: 0, girls: 0 };
+            updateScoreDisplay();
+            showToast('雙方總積分已歸零！', 'bg-slate-700');
+        }
+
+        let toastTimer = null;
+        function showToast(htmlMsg, bgClass = 'bg-slate-800') {
+            const banner = document.getElementById('toastBanner');
+            const content = document.getElementById('toastContent');
+            content.className = `px-6 py-3 rounded-2xl shadow-2xl font-black text-xl md:text-2xl text-white flex items-center gap-3 ${bgClass}`;
+            content.innerHTML = htmlMsg;
+
+            banner.classList.remove('opacity-0', '-translate-y-4');
+            banner.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                banner.classList.remove('opacity-100', 'translate-y-0');
+                banner.classList.add('opacity-0', '-translate-y-4');
+            }, 2200);
+        }
+
+        function toggleFullScreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        // ==========================================
+        // 9. 圈詞題庫管理彈窗邏輯（完整保留原功能）
+        // ==========================================
+        function updateQuestionCount() {
+            const currentLessonName = lessonBank[currentLessonKey]?.name || '圈詞題庫';
+            const selectEl = document.getElementById('headerLessonSelect');
+            if (selectEl) {
+                selectEl.innerHTML = '';
+                Object.keys(lessonBank).forEach(key => {
+                    const opt = document.createElement('option');
+                    opt.value = key;
+                    opt.textContent = `${lessonBank[key].name} (${lessonBank[key].items.length}詞)`;
+                    if (key === currentLessonKey) opt.selected = true;
+                    selectEl.appendChild(opt);
+                });
+            }
+            const lessonBadge = document.getElementById('lessonBadge');
+            if (lessonBadge && gamePhase === 'IDLE') {
+                lessonBadge.textContent = currentLessonName;
+            }
+        }
+
+        function openQuestionModal() {
+            renderLessonTabs();
+            renderQuestionList();
+            const modal = document.getElementById('questionModal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeQuestionModal() {
+            const modal = document.getElementById('questionModal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            updateQuestionCount();
+        }
+
+        function renderLessonTabs() {
+            const container = document.getElementById('lessonTabsContainer');
+            if (!container) return;
+            container.innerHTML = '';
+
+            Object.keys(lessonBank).forEach(key => {
+                const lesson = lessonBank[key];
+                const isActive = key === currentLessonKey;
+                const btn = document.createElement('button');
+                btn.className = isActive
+                    ? 'px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white font-black text-sm shadow transition'
+                    : 'px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition';
+                btn.textContent = `${lesson.name} (${lesson.items.length}詞)`;
+                btn.onclick = () => switchLesson(key);
+                container.appendChild(btn);
+            });
+        }
+
+        function renderQuestionList() {
+            const listEl = document.getElementById('questionList');
+            if (!listEl) return;
+            listEl.innerHTML = '';
+
+            if (questions.length === 0) {
+                listEl.innerHTML = '<div class="text-center text-slate-400 py-6 font-bold">目前此課次尚無圈詞，請從上方表單新增！</div>';
+                return;
+            }
+
+            questions.forEach((item, idx) => {
+                const row = document.createElement('div');
+                row.className = 'flex items-center justify-between gap-3 p-3 bg-slate-50 rounded-2xl border border-slate-200';
+                row.innerHTML = `
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 bg-indigo-100 text-indigo-700 text-xs font-black rounded-lg">第 ${idx + 1} 詞</span>
+                            <span class="font-black text-lg text-slate-800">${item.word}</span>
+                        </div>
+                        <p class="text-sm text-slate-600 mt-1">${item.meaning}</p>
+                    </div>
+                    <button onclick="deleteQuestion(${idx})" class="w-9 h-9 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-600 flex items-center justify-center shrink-0 transition" title="刪除此詞">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                `;
+                listEl.appendChild(row);
+            });
+        }
+
+        function addNewQuestion() {
+            const wordInput = document.getElementById('newWordInput');
+            const meaningInput = document.getElementById('newMeaningInput');
+            const word = wordInput.value.trim();
+            const meaning = meaningInput.value.trim();
+
+            if (!word || !meaning) {
+                showToast('請完整輸入圈詞與解釋！', 'bg-amber-600');
+                return;
+            }
+
+            questions.push({ word, meaning });
+            wordInput.value = '';
+            meaningInput.value = '';
+            renderLessonTabs();
+            renderQuestionList();
+            updateQuestionCount();
+            showToast(`已將「${word}」加入題庫！`, 'bg-emerald-600');
+        }
+
+        function deleteQuestion(index) {
+            const removed = questions.splice(index, 1)[0];
+            renderLessonTabs();
+            renderQuestionList();
+            updateQuestionCount();
+            if (removed) {
+                showToast(`已刪除「${removed.word}」`, 'bg-slate-700');
+            }
+        }
+
+        function switchLesson(lessonKey) {
+            if (!lessonBank[lessonKey]) return;
+            stopStopwatch();
+            document.getElementById('roundResultOverlay').classList.add('hidden');
+
+            currentLessonKey = lessonKey;
+            questions = lessonBank[currentLessonKey].items;
+            gamePhase = 'IDLE';
+            roundNumber = 0;
+            lessonCursor = 0;
+            roundTimes = { boys: null, girls: null };
+
+            updateStopwatchUI(0);
+            document.getElementById('boysRoundTimeDisplay').textContent = '尚未上場';
+            document.getElementById('girlsRoundTimeDisplay').textContent = '尚未上場';
+            document.getElementById('lessonBadge').textContent = lessonBank[currentLessonKey].name;
+            document.getElementById('matchProgressBadge').textContent = `進度：0 / ${pairCount} 組`;
+            document.getElementById('turnStatusText').textContent = `已切換至「${lessonBank[currentLessonKey].name}」，請點擊右側開始第 1 題！`;
+            document.getElementById('arenaTeamIndicator').innerHTML = '<i class="fa-solid fa-cards text-indigo-600"></i> 全幅大牌桌（等待開始）';
+
+            document.getElementById('boysCardPanel').classList.remove('ring-4', 'ring-blue-400', 'scale-[1.01]');
+            document.getElementById('girlsCardPanel').classList.remove('ring-4', 'ring-rose-400', 'scale-[1.01]');
+            document.getElementById('arenaBoard').className = 'flex-1 bg-white/95 border-4 border-slate-300 rounded-3xl p-3 md:p-5 flex flex-col justify-between shadow-xl relative overflow-hidden';
+
+            document.getElementById('cardsGrid').className = 'flex-1 grid grid-cols-2 sm:grid-cols-4 gap-3 md:gap-4 min-h-[380px]';
+            document.getElementById('cardsGrid').innerHTML = `
+                <div class="col-span-full flex flex-col items-center justify-center text-center p-6 bg-slate-50 rounded-3xl border-2 border-dashed border-slate-300">
+                    <div class="w-16 h-16 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center text-3xl mb-3">
+                        <i class="fa-solid fa-clone"></i>
+                    </div>
+                    <h3 class="text-2xl font-black text-slate-800 mb-1">已切換至「${lessonBank[currentLessonKey].name}」</h3>
+                    <p class="text-base text-slate-600 font-bold">點擊上方「開始第 1 題」即可啟動輪流計時配對！</p>
+                </div>
+            `;
+
+            updateTurnTags();
+            updateMainActionButton();
+            renderLessonTabs();
+            renderQuestionList();
+            updateQuestionCount();
+            showToast(`已切換為「${lessonBank[currentLessonKey].name}」！`, 'bg-indigo-600');
+        }
+
+        function createNewLesson() {
+            const nameInput = document.getElementById('newLessonNameInput');
+            const lessonName = nameInput.value.trim();
+            if (!lessonName) {
+                showToast('請先輸入新課次名稱（例如：第十三課）！', 'bg-amber-600');
+                nameInput.focus();
+                return;
+            }
+            const newKey = `lesson_${Date.now()}`;
+            lessonBank[newKey] = {
+                name: lessonName,
+                items: []
+            };
+            nameInput.value = '';
+            switchLesson(newKey);
+        }
+
+        // 初始化
+        updateQuestionCount();
+        updateFirstTeamToggleUI();
+        updateTurnTags();
+        updateMainActionButton();
+    </script>
+</body>
+</html>

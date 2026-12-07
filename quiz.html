@@ -1,0 +1,1107 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>雙人選擇題搶答對決（南一四上7-12課懶人包）</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome 圖標庫 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts 粗體文字 -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        /* 田字格輔助線 */
+        .tianzige {
+            position: relative;
+        }
+        .tianzige::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 0;
+            right: 0;
+            border-top: 2px dashed #fca5a5;
+            pointer-events: none;
+            z-index: 10;
+        }
+        .tianzige::after {
+            content: '';
+            position: absolute;
+            left: 50%;
+            top: 0;
+            bottom: 0;
+            border-left: 2px dashed #fca5a5;
+            pointer-events: none;
+            z-index: 10;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-6px); }
+            75% { transform: translateX(6px); }
+        }
+        .animate-shake {
+            animation: shake 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen w-screen overflow-hidden flex flex-col">
+
+    <!-- 頂部標題列與功能選單 -->
+    <header id="topHeader" class="bg-white shadow-md px-4 md:px-6 py-3 flex flex-wrap justify-between items-center gap-2 z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <span class="bg-indigo-600 text-white p-2 rounded-xl text-xl shadow">
+                <i class="fa-solid fa-bolt"></i>
+            </span>
+            <div>
+                <h1 class="text-lg md:text-2xl font-extrabold text-slate-800 tracking-wide">雙人選擇題搶答對決</h1>
+                <p class="text-xs text-slate-500 hidden sm:block">南一四上國語 7～12 課複習懶人包｜答對 +10 分・答錯 -5 分</p>
+            </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 md:gap-3">
+            <!-- 主畫面一鍵切換課別下拉選單 -->
+            <select id="headerLessonSelect" onchange="switchLesson(this.value)" class="px-3 py-2 bg-indigo-600 text-white font-black rounded-xl text-sm shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-400">
+                <option value="lesson7">第七課 到此「藝」遊 (60題)</option>
+                <option value="lesson8">第八課 四季的頭髮 (30題)</option>
+                <option value="lesson9">第九課 阿白觀察記 (30題)</option>
+                <option value="lesson10">第十課 老鼠嫁女兒 (30題)</option>
+                <option value="lesson11">第十一課 豆粥婆婆 (30題)</option>
+                <option value="lesson12">第十二課 戴斗笠的地藏 (30題)</option>
+            </select>
+
+            <button onclick="openQuestionModal()" class="px-3 md:px-4 py-2 bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold rounded-xl transition flex items-center gap-2 text-sm shadow-sm">
+                <i class="fa-solid fa-book"></i> 題庫管理 (<span id="questionCount">60</span>題)
+            </button>
+            <button onclick="resetGame()" class="px-3 md:px-4 py-2 bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold rounded-xl transition flex items-center gap-2 text-sm shadow-sm">
+                <i class="fa-solid fa-rotate-right"></i> 重置計分
+            </button>
+            <button id="btnFullscreen" onclick="toggleFullscreen()" class="px-3 md:px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold rounded-xl transition flex items-center gap-2 text-sm shadow-sm">
+                <i class="fa-solid fa-expand"></i> <span class="hidden sm:inline">全螢幕</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 模擬全螢幕時的懸浮退出按鈕 -->
+    <button id="exitPseudoFullscreenBtn" onclick="toggleFullscreen()" class="hidden fixed top-3 right-3 z-40 bg-slate-900/75 hover:bg-slate-900 text-white px-3.5 py-2 rounded-xl text-xs md:text-sm font-bold shadow-lg backdrop-blur-sm transition flex items-center gap-1.5">
+        <i class="fa-solid fa-compress"></i> 退出全螢幕
+    </button>
+
+    <!-- 主要遊戲區域 -->
+    <main class="flex-1 flex flex-col md:flex-row gap-4 p-4 min-h-0 relative">
+        
+        <!-- 左側：男生組區域 -->
+        <section class="flex-1 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-3xl p-3 md:p-5 flex flex-col justify-between shadow-xl relative overflow-hidden border-4 border-blue-400">
+            <div class="flex justify-between items-center text-white shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 md:w-14 md:h-14 bg-white/20 backdrop-blur-md rounded-2xl flex items-center justify-center text-2xl md:text-3xl shadow">
+                        <i class="fa-solid fa-mars"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-xl md:text-2xl font-black">男生組</h2>
+                        <span id="boyStatus" class="text-blue-100 text-xs md:text-sm font-bold">等待出題...</span>
+                    </div>
+                </div>
+                <div class="bg-white/20 backdrop-blur-md px-5 py-2 rounded-2xl border border-white/30 text-center min-w-[100px]">
+                    <span class="text-xs text-blue-100 block uppercase font-bold">目前得分</span>
+                    <span id="scoreBoy" class="text-3xl md:text-4xl font-black tracking-wider text-yellow-300">0</span>
+                </div>
+            </div>
+
+            <!-- 男生組四個選項區 (獨立隨機順序) -->
+            <div id="boyOptionsContainer" class="my-auto grid grid-cols-2 gap-2.5 md:gap-3.5 py-2 flex-1 content-center">
+                <div class="col-span-2 text-center text-white/70 font-bold text-xl py-12 bg-white/10 rounded-2xl border border-white/20">
+                    題目開始後將顯示 4 個選項
+                </div>
+            </div>
+
+            <div class="text-center text-blue-200 text-xs md:text-sm font-semibold shrink-0">
+                答對 +10 分 ｜ 答錯 -5 分（順序與女生組不同）
+            </div>
+        </section>
+
+        <!-- 中間：題目顯示與遊戲主控 -->
+        <section class="w-full md:w-[36%] lg:w-[40%] xl:w-[42%] bg-white rounded-3xl p-4 md:p-5 shadow-xl flex flex-col justify-between border-2 border-slate-200 z-10 shrink-0">
+            <!-- 關卡進度與課別提示 -->
+            <div class="flex justify-between items-center bg-slate-100 px-4 py-1.5 rounded-2xl gap-2">
+                <span id="currentLessonBadge" class="text-slate-600 font-extrabold text-xs md:text-sm truncate">第七課 到此「藝」遊</span>
+                <span id="currentProgress" class="text-indigo-600 font-black text-lg md:text-xl shrink-0">0 / 60</span>
+            </div>
+
+            <!-- 題目展示區 -->
+            <div class="my-auto text-center flex flex-col items-center py-1.5 w-full flex-1 justify-center min-h-0">
+                <span id="questionTip" class="text-slate-600 font-extrabold mb-1.5 text-lg md:text-xl">準備好了嗎？請點擊開始！</span>
+                <div id="questionBox" class="relative w-full flex-1 min-h-[240px] max-h-[520px] overflow-y-auto bg-amber-50 border-4 border-amber-800 rounded-3xl flex items-center justify-center shadow-inner tianzige my-1 p-4 md:p-6">
+                    <span id="targetChar" class="text-8xl md:text-9xl font-black text-indigo-600 z-20 tracking-tighter break-words leading-tight">？</span>
+                </div>
+                <!-- 狀態與正確答案提示 -->
+                <div id="roundStatusTip" class="mt-2 text-lg md:text-xl font-extrabold text-indigo-600 bg-indigo-50 px-4 py-1 rounded-xl">
+                    點擊下方按鈕開始挑戰
+                </div>
+                <div id="answerTip" class="mt-1.5 text-2xl md:text-3xl font-bold text-emerald-700 bg-emerald-50 px-5 py-2 rounded-xl border-2 border-emerald-400 opacity-0 transition-opacity max-w-full break-words shadow-sm">
+                    正確答案：<span id="targetRadical" class="font-black text-3xl md:text-4xl">-</span>
+                </div>
+            </div>
+
+            <!-- 控制面板按鈕 -->
+            <div class="flex flex-col gap-3">
+                <button id="btnNext" onclick="nextQuestion()" class="w-full py-4 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-black text-xl shadow-lg transition flex items-center justify-center gap-2 active:scale-95">
+                    開始第一題 <i class="fa-solid fa-play"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- 右側：女生組區域 -->
+        <section class="flex-1 bg-gradient-to-br from-pink-500 to-rose-600 rounded-3xl p-3 md:p-5 flex flex-col justify-between shadow-xl relative overflow-hidden border-4 border-pink-400">
+            <div class="flex justify-between items-center text-white shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 md:w-14 md:h-14 bg-white/20 backdrop-blur-md rounded-2xl flex items-center justify-center text-2xl md:text-3xl shadow">
+                        <i class="fa-solid fa-venus"></i>
+                    </div>
+                    <div>
+                        <h2 class="text-xl md:text-2xl font-black">女生組</h2>
+                        <span id="girlStatus" class="text-pink-100 text-xs md:text-sm font-bold">等待出題...</span>
+                    </div>
+                </div>
+                <div class="bg-white/20 backdrop-blur-md px-5 py-2 rounded-2xl border border-white/30 text-center min-w-[100px]">
+                    <span class="text-xs text-pink-100 block uppercase font-bold">目前得分</span>
+                    <span id="scoreGirl" class="text-3xl md:text-4xl font-black tracking-wider text-yellow-300">0</span>
+                </div>
+            </div>
+
+            <!-- 女生組四個選項區 (獨立隨機順序) -->
+            <div id="girlOptionsContainer" class="my-auto grid grid-cols-2 gap-2.5 md:gap-3.5 py-2 flex-1 content-center">
+                <div class="col-span-2 text-center text-white/70 font-bold text-xl py-12 bg-white/10 rounded-2xl border border-white/20">
+                    題目開始後將顯示 4 個選項
+                </div>
+            </div>
+
+            <div class="text-center text-pink-200 text-xs md:text-sm font-semibold shrink-0">
+                答對 +10 分 ｜ 答錯 -5 分（順序與男生組不同）
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 彈出式：題庫管理 Modal (支援切換課次、自訂題目與建立新課次) -->
+    <div id="questionModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-3xl shadow-2xl w-full max-w-2xl flex flex-col max-h-[90vh] overflow-hidden">
+            <div class="px-6 py-4 bg-indigo-600 text-white flex justify-between items-center">
+                <h3 class="text-xl font-bold flex items-center gap-2">
+                    <i class="fa-solid fa-list-check"></i> 選擇題題庫管理（7～12課懶人包）
+                </h3>
+                <button onclick="closeQuestionModal()" class="text-white hover:text-indigo-200 text-xl">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto space-y-5">
+                <!-- 課別快速切換按鈕區 -->
+                <div>
+                    <div class="text-xs font-bold text-slate-500 mb-2">點擊切換課別題庫：</div>
+                    <div id="lessonTabsContainer" class="flex flex-wrap gap-2">
+                        <!-- 動態生成各課次按鈕 -->
+                    </div>
+                </div>
+
+                <!-- 新增題目表單 -->
+                <div class="bg-indigo-50 p-4 rounded-2xl border border-indigo-100 flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h4 class="font-bold text-indigo-900 text-sm">新增四選一題目到目前課次</h4>
+                        <div class="flex items-center gap-1.5">
+                            <input type="text" id="newLessonNameInput" placeholder="新課次名稱（如：第十三課）" class="px-2.5 py-1 text-xs rounded-lg border border-emerald-300 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                            <button onclick="createNewLesson()" class="text-xs px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition whitespace-nowrap">
+                                <i class="fa-solid fa-folder-plus"></i> 建立新課次
+                            </button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div class="sm:col-span-2">
+                            <label class="text-xs font-bold text-slate-600 block mb-1">題目內容（生字或問題）</label>
+                            <input type="text" id="newQuestionText" placeholder="例如：【字詞義】「流連忘返」的意思是？" class="w-full px-4 py-2 rounded-xl border border-slate-300 font-bold text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-emerald-700 block mb-1"><i class="fa-solid fa-check"></i> 正確答案</label>
+                            <input type="text" id="newCorrectAns" placeholder="輸入正確選項" class="w-full px-4 py-2 rounded-xl border-2 border-emerald-400 bg-emerald-50/50 font-bold text-base focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-rose-600 block mb-1"><i class="fa-solid fa-xmark"></i> 錯誤選項 1</label>
+                            <input type="text" id="newWrong1" placeholder="輸入干擾選項 1" class="w-full px-4 py-2 rounded-xl border border-slate-300 font-bold text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-rose-600 block mb-1"><i class="fa-solid fa-xmark"></i> 錯誤選項 2</label>
+                            <input type="text" id="newWrong2" placeholder="輸入干擾選項 2" class="w-full px-4 py-2 rounded-xl border border-slate-300 font-bold text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-rose-600 block mb-1"><i class="fa-solid fa-xmark"></i> 錯誤選項 3</label>
+                            <input type="text" id="newWrong3" placeholder="輸入干擾選項 3" class="w-full px-4 py-2 rounded-xl border border-slate-300 font-bold text-base focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                    </div>
+                    <button onclick="addQuestion()" class="w-full mt-1 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow transition">
+                        <i class="fa-solid fa-plus"></i> 加入目前課次題庫
+                    </button>
+                </div>
+
+                <!-- 目前題庫列表 -->
+                <div>
+                    <h4 class="font-bold text-slate-700 mb-3 text-sm flex justify-between items-center">
+                        <span>目前課次題目列表</span>
+                        <button onclick="restoreDefaultQuestions()" class="text-xs text-indigo-600 hover:underline">恢復全套預設題庫 (7～12課)</button>
+                    </h4>
+                    <div id="questionList" class="space-y-2 max-h-60 overflow-y-auto pr-2">
+                        <!-- 動態插入題目 -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 text-right">
+                <button onclick="closeQuestionModal()" class="px-6 py-2 bg-slate-700 hover:bg-slate-800 text-white font-bold rounded-xl transition">
+                    完成並關閉
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自訂訊息 Alert 彈窗 -->
+    <div id="customAlert" class="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full text-center shadow-2xl space-y-4 border border-slate-200">
+            <div id="alertIcon" class="text-4xl text-amber-500">
+                <i class="fa-solid fa-circle-exclamation"></i>
+            </div>
+            <p id="alertMessage" class="font-bold text-slate-800 text-lg">提示訊息</p>
+            <button onclick="closeCustomAlert()" class="w-full py-2 bg-indigo-600 text-white font-bold rounded-xl hover:bg-indigo-700 transition">
+                確定
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // 使用 Web Audio API 產生答對與答錯音效
+        function playSound(type) {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioContext();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'correct') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
+                    osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1); // E5
+                    osc.frequency.setValueAtTime(783.99, ctx.currentTime + 0.2); // G5
+                    gain.gain.setValueAtTime(0.25, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.45);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.45);
+                } else {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(180, ctx.currentTime);
+                    osc.frequency.linearRampToValueAtTime(120, ctx.currentTime + 0.3);
+                    gain.gain.setValueAtTime(0.25, ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+                    osc.start();
+                    osc.stop(ctx.currentTime + 0.35);
+                }
+            } catch (e) {
+                console.warn('音效播放受限', e);
+            }
+        }
+
+        // 第七課〈到此「藝」遊〉完整四選一題庫 (60題)
+        const lesson7Questions = [
+            // 一、字詞義測驗
+            { question: '【字詞義】「渡船頭」的意思是？', answer: '船隻停靠，供人上下船的地方', options: ['船隻停靠，供人上下船的地方', '公車停靠，供人上下車的地方', '信件運送，供人收寄信的地方', '機車運輸，供人寄送車的地方'] },
+            { question: '【字詞義】「陶器」的意思是？', answer: '以陶土燒製成的器物', options: ['以陶土燒製成的器物', '含有雜質的黏土', '捏陶、鑄陶的技術', '長期接觸而發生影響'] },
+            { question: '【字詞義】「戲劇等表演藝術演出的場所」是指？', answer: '劇場', options: ['劇場', '劇照', '劇情', '劇本'] },
+            { question: '【字詞義】「紀念品」的意思是？', answer: '可供紀念的物品', options: ['可供紀念的物品', '可供登記的商品', '可供保健的補品', '可供升級的獎品'] },
+            { question: '【字詞義】「沿」著的意思是？', answer: '順著', options: ['順著', '握著', '趴著', '看著'] },
+            { question: '【字詞義】「值得」的意思是？', answer: '有價值、意義', options: ['有價值、意義', '有能力得到', '無能力得到', '無價值、意義'] },
+            { question: '【字詞義】「世代相傳，有傳承延續性質的社會因素（如風俗、習慣、思想等）」是指？', answer: '傳統', options: ['傳統', '藝術', '建築', '獨特'] },
+            { question: '【字詞義】下列何者與其他三者的意思不同？', answer: '斷念', options: ['斷念', '紀念', '思念', '懷念'] },
+            { question: '【字詞義】下列哪一組語詞的意思兩兩相似？', answer: '悄悄／默默', options: ['悄悄／默默', '溫暖／寒冷', '晴朗／陰雨', '獨特／普通'] },
+            { question: '【字詞義】下列哪一組語詞的意思兩兩相似？', answer: '光芒／光輝', options: ['光芒／光輝', '清涼／炎熱', '開場／終場', '傳統／現代'] },
+
+            // 二、選出適當的答案
+            { question: '「清透的琉璃在燈光照映下，閃著七彩的（　），非常吸引人。」應填入哪個語詞？', answer: '光芒', options: ['光芒', '冷汗', '傳統', '綠意'] },
+            { question: '「博物館內有舉辦地震教（　）研習，目的是為了提醒大家天災的可怕性。」應填入哪個字？', answer: '育', options: ['育', '背', '肓', '肯'] },
+            { question: '「演員隨著音樂又唱又跳（　）翻跟斗，還有人走在鋼索上。」應填入哪個標點符號？', answer: '、', options: ['、', '。', '，', '！'] },
+            { question: '下列哪一種情況用「流連忘返」來描述最貼切？', answer: '想繼續看美麗的風景', options: ['想繼續看美麗的風景', '想逃離擁擠的人潮', '想離開堵塞的車陣', '想結束這場困難的考試'] },
+            { question: '「經過十多年的遊歷、闖蕩，那名遠行的孩子終於決定（　）家團圓了。」應填入哪個字？', answer: '返', options: ['返', '板', '坂', '反'] },
+            { question: '「這個星期天，我們全家到（　）裡欣賞了一場精采有趣的相聲表演。」應填入哪個語詞？', answer: '劇場', options: ['劇場', '劇毒', '劇目', '劇烈'] },
+            { question: '「這裡有賣各式各樣的（　），像是香包、捏麵人等。」應填入哪個語詞？', answer: '紀念品', options: ['紀念品', '紀念碑', '紀念堂', '紀念日'] },
+            { question: '「這本書的寓意極深，（　）得我們細細品味，一看再看。」應填入哪個字？', answer: '值', options: ['值', '直', '殖', '植'] },
+            { question: '關於「　」中的量詞，下列哪一個使用錯誤？', answer: '「一座」搖晃的木船', options: ['「一座」搖晃的木船', '「一場」熊熊烈火', '「一隻」白色的水鳥', '「一條」磚紅色的街道'] },
+            { question: '「一片」最不適合用來形容下列何者？', answer: '大旗', options: ['大旗', '天空', '雲彩', '森林'] },
+            { question: '下列哪一個選項和「圓滾滾的香包」結構相同？', answer: '暖呼呼的色彩', options: ['暖呼呼的色彩', '熊熊燃燒的火', '古色古香的家', '赤紅色的大旗'] },
+            { question: '下列「　」中的字，哪一個和「流連忘返」的「返」一樣，都是代表動作的字？', answer: '「捏」把冷汗', options: ['「捏」把冷汗', '「目」不轉睛', '細細「鋼」索', '七彩光「芒」'] },
+            { question: '下列「　」中的語詞，哪一個不是名詞？', answer: '演員靈活的「翻跟斗」', options: ['演員靈活的「翻跟斗」', '各式各樣的「紀念品」', '前往「渡船頭」坐船', '五顏六色的「捏麵人」'] },
+            { question: '下列「　」中的語詞，哪一個不是表示一種動作？', answer: '大家一起來製作「陶器」吧', options: ['大家一起來製作「陶器」吧', '鳥兒在林間「飛舞」', '全場觀眾紛紛高聲「尖叫」', '他「揮舞」著紅色大旗'] },
+
+            // 三、字音字形
+            { question: '【字音】下列哪一個「　」中的字讀二聲？', answer: '「芒」果', options: ['「芒」果', '「統」一', '「斗」笠', '「育」兒'] },
+            { question: '【字音】下列哪一個「　」中的字讀三聲？', answer: '「返」國', options: ['「返」國', '「陶」器', '「目」光', '「索」取'] },
+            { question: '【部首】下列部首何者錯誤？', answer: '禁：木部', options: ['禁：木部', '芒：艸部', '陶：阜部', '劇：刀部'] },
+            { question: '【部首】下列部首何者錯誤？', answer: '返：又部', options: ['返：又部', '目：目部', '渡：水部', '斗：斗部'] },
+            { question: '【筆畫】下列哪個選項的總筆畫數和「值」相同（10畫）？', answer: '索', options: ['索', '統', '渡', '念'] },
+            { question: '【筆畫】下列哪個選項的總筆畫數和「劇」（15畫）不同？', answer: '鋼', options: ['鋼', '震', '標', '齒'] },
+            { question: '「這個手工逃杯是妹妹親自挑選的杞念品。」句中共有幾個錯字？', answer: '兩個', options: ['兩個', '三個', '四個', '五個'] },
+            { question: '【部首】下列哪一個字與「統」的部首相同（糸部）？', answer: '索', options: ['索', '念', '渡', '育'] },
+            { question: '「古色古香的傳同文化直得我們細細品味。」句中共有幾個錯字？', answer: '兩個', options: ['兩個', '三個', '四個', '五個'] },
+            { question: '【部首】下列哪一個字與「育」的部首不同（肉部）？', answer: '骨', options: ['骨', '脾', '背', '膀'] },
+            { question: '【字音】哪一個字去掉部首以後，讀音會改變？', answer: '返', options: ['返', '念', '渡', '麵'] },
+            { question: '【字音】下列「　」中的字，哪一組讀音兩兩不同？', answer: '「返」鄉／平「凡」', options: ['「返」鄉／平「凡」', '光「芒」／繁「忙」', '「陶」土／「逃」兵', '教「育」／翠「玉」'] },
+
+            // 四、課文文意測驗（到此「藝」遊）
+            { question: '在《到此「藝」遊》一文中，作者最後帶了什麼東西回家和爸媽分享？', answer: '五顏六色的捏麵人', options: ['五顏六色的捏麵人', '溫暖的雲彩畫', '滿心的喜悅', '閃著七彩光芒的琉璃'] },
+            { question: '根據《到此「藝」遊》，在「噶瑪蘭公主」中，不會看到哪個表演？', answer: '噴火', options: ['噴火', '揮舞大旗', '走鋼索', '翻跟斗'] },
+            { question: '根據《到此「藝」遊》的描述，作者搭船遊月河時的心情為何？', answer: '舒適愜意', options: ['舒適愜意', '煩躁不已', '無趣乏味', '興奮緊張'] },
+            { question: '在《到此「藝」遊》一文中，園區內的建築有哪些特色？', answer: '以上都是這些建築具備的特色', options: ['以上都是這些建築具備的特色', '古色古香', '有磚紅色的外表', '掛著一個個紅燈籠'] },
+            { question: '根據《到此「藝」遊》的描述，觀眾們看戲時的心情為何？', answer: '十分投入、著迷', options: ['十分投入、著迷', '感到無奈、煩悶', '滿頭疑問、傻眼', '感到枯燥、乏味'] },
+            { question: '下列關於《到此「藝」遊》的敘述，何者錯誤？', answer: '首尾呼應之處為「紅燈籠」', options: ['首尾呼應之處為「紅燈籠」', '是一篇遊記', '文章結構是「空間式」', '文中有許多地方使用摹寫的技巧'] },
+            { question: '在《到此「藝」遊》中，大家不禁為走鋼索的表演者捏一把冷汗，原因可能是什麼？', answer: '表演內容緊張又刺激', options: ['表演內容緊張又刺激', '劇場裡面沒有空調', '高聲尖叫到汗流浹背', '表演者感冒了還表演'] },
+
+            // 五、修辭練習
+            { question: '「這座博物館值得我們去細細品味。」這句話運用了哪一種修辭法？', answer: '疊字', options: ['疊字', '擬人', '設問', '感嘆'] },
+            { question: '「有幾隻頑皮的魚不時在船邊出沒，好像在和我們玩遊戲，白色的水鳥也飛來打招呼…」運用了哪種修辭？', answer: '擬人', options: ['擬人', '映襯', '類疊', '感嘆'] },
+            { question: '下列哪一個句子運用了將相反觀念並列對照的「映襯」修辭？', answer: '天空有點灰，但我的心情很晴朗', options: ['天空有點灰，但我的心情很晴朗', '天空中出現了一片雲彩', '演員隨著音樂走在細細的鋼索上', '我買了造型香包和七彩琉璃珠'] },
+
+            // 六、生字成語
+            { question: '「父親經常告誡我做人要謙虛一點，過度鋒（　）畢（　）是會使人討厭的。」應填入？', answer: '芒／露', options: ['芒／露', '忙／肉', '芒／路', '忙／錄'] },
+            { question: '「這名老師一生作（　）英（　）無數，許多知名人士都受過她的教導。」應填入？', answer: '育／才', options: ['育／才', '育／材', '盲／才', '盲／材'] },
+            { question: '「許多錯誤都是（　）之差所造成的。」中應填入哪個語詞？', answer: '一念', options: ['一念', '感念', '觀念', '顧念'] },
+            { question: '【成語】「流連忘返」是什麼意思？', answer: '形容徘徊、留戀而不忍離去', options: ['形容徘徊、留戀而不忍離去', '比喻毫無目的四處流浪', '形容辛勤、忙碌的奔波', '比喻因氣候炎熱而大量流汗'] },
+            { question: '下列語詞中，何者不適合填入「返」字？', answer: '枝葉茂（　）', options: ['枝葉茂（　）', '樂而忘（　）', '（　）老還童', '流連忘（　）'] },
+            { question: '【錯別字】下列哪一個語詞用字有誤？', answer: '不成體桶', options: ['不成體桶', '目光如炬', '芒刺在背', '情不自禁'] },
+            { question: '下列語詞中，何者不適合填入「斗」字？', answer: '大快（　）頤', options: ['大快（　）頤', '星移（　）轉', '才高八（　）', '車載（　）量'] },
+            { question: '【錯別字】下列哪一個語詞用字有誤？', answer: '不假思所', options: ['不假思所', '一念之差', '樂而忘返', '作育英才'] },
+            { question: '下列語詞中，何者不適合填入「目」字？', answer: '（　）入三分', options: ['（　）入三分', '一（　）了然', '拭（　）以待', '眉清（　）秀'] },
+            { question: '【成語】「一目十行」是什麼意思？', answer: '形容閱讀速度很快', options: ['形容閱讀速度很快', '形容記憶力極佳', '形容身體極為強壯', '形容視力非常好'] },
+            { question: '下列哪一個語詞的意思和「目中無人」相反？', answer: '虛懷若谷', options: ['虛懷若谷', '妄自尊大', '心高氣傲', '不可一世'] },
+            { question: '「一看到題目，她便（　）寫下了答案。」中應填入下列哪一個語詞？', answer: '不假思索', options: ['不假思索', '耳目一新', '目瞪口呆', '搜索枯腸'] },
+            { question: '下列哪一個語詞是「比喻時光的流逝」？', answer: '星移斗轉', options: ['星移斗轉', '流連忘返', '不念舊惡', '目不識丁'] },
+            { question: '「說謊的弟弟在父親嚴厲的目光下，整個人就像『芒刺在背』一樣，十分不安。」可替換成？', answer: '如坐針氈', options: ['如坐針氈', '瘦骨嶙峋', '泰然自若', '若無其事'] }
+        ];
+
+        // 第八課〈四季的頭髮〉精選試題 (30題)
+        const lesson8Questions = [
+            { question: '【字詞義】「一散千里」的意思是？', answer: '形容範圍廣大，無邊無際', options: ['形容範圍廣大，無邊無際', '形容走路速度非常快', '形容聲音傳得很小聲', '形容數量非常稀少'] },
+            { question: '【字詞義】「臉龐」的意思是？', answer: '臉部的輪廓與模樣', options: ['臉部的輪廓與模樣', '身體的手臂與肩膀', '背後的衣服與帽子', '腳底的鞋子與襪子'] },
+            { question: '【字詞義】「翩翩起舞」的意思是？', answer: '形容輕快優美地跳起舞來', options: ['形容輕快優美地跳起舞來', '形容生氣地大聲吵架', '形容疲倦地趴在桌上睡覺', '形容緊張地快速奔跑'] },
+            { question: '【字詞義】「陣陣」的意思是？', answer: '一陣接一陣，形容連續不斷', options: ['一陣接一陣，形容連續不斷', '只有一次而且非常短暫', '完全靜止不動的樣子', '聲音非常吵雜刺耳'] },
+            { question: '【字音】「眼眶」的「眶」讀音為何？', answer: 'ㄎㄨㄤ', options: ['ㄎㄨㄤ', 'ㄎㄨㄤˋ', 'ㄎㄨㄤˊ', 'ㄍㄨㄤ'] },
+            { question: '【字音】「辮子」的「辮」讀音為何？', answer: 'ㄅㄧㄢˋ', options: ['ㄅㄧㄢˋ', 'ㄅㄧㄢ', 'ㄅㄢˋ', 'ㄆㄧㄢˋ'] },
+            { question: '【字音】「蒲公英」的「蒲」讀音為何？', answer: 'ㄆㄨˊ', options: ['ㄆㄨˊ', 'ㄆㄨˇ', 'ㄅㄨˊ', 'ㄈㄨˊ'] },
+            { question: '【字音】「滑雪板」的「滑」讀音為何？', answer: 'ㄏㄨㄚˊ', options: ['ㄏㄨㄚˊ', 'ㄏㄨㄚˋ', 'ㄍㄨˇ', 'ㄏㄨㄛˊ'] },
+            { question: '【部首】「龐」字的部首是什麼？', answer: '广部', options: ['广部', '龍部', '厂部', '鹿部'] },
+            { question: '【部首】「辮」字的部首是什麼？', answer: '辛部', options: ['辛部', '糸部', '瓜部', '立部'] },
+            { question: '【部首】「降」字的部首是什麼？', answer: '阜部', options: ['阜部', '夂部', '牛部', '夅部'] },
+            { question: '【部首】「拜」字的部首是什麼？', answer: '手部', options: ['手部', '木部', '示部', '戈部'] },
+            { question: '【形近字】「他把頭髮編成兩條長長的（　）子。」應填入哪個字？', answer: '辮', options: ['辮', '辨', '辯', '辦'] },
+            { question: '【形近字】「我們要學會分（　）事情的是非對錯。」應填入哪個字？', answer: '辨', options: ['辨', '辮', '辯', '瓣'] },
+            { question: '【形近字】「這朵花的（　）片是粉紅色的，非常漂亮。」應填入哪個字？', answer: '瓣', options: ['瓣', '辮', '辨', '辯'] },
+            { question: '【形近字】「他在這場（　）論比賽中表現得十分出色。」應填入哪個字？', answer: '辯', options: ['辯', '辮', '辨', '辦'] },
+            { question: '【課文文意】在《四季的頭髮》一詩中，作者把大自然的什麼比喻成「四季的頭髮」？', answer: '草木與植物隨四季的變化', options: ['草木與植物隨四季的變化', '天空中的白雲與閃電', '海洋裡的海浪與魚群', '街道上的汽車與行人'] },
+            { question: '【課文文意】《四季的頭髮》中，春天的大地長出嫩綠的新芽，就像換上了什麼顏色的新髮型？', answer: '翠綠色的短髮', options: ['翠綠色的短髮', '雪白色的長髮', '金黃色的捲髮', '火紅色的辮子'] },
+            { question: '【課文文意】《四季的頭髮》中，夏天陽光充足、雨水豐沛，大地的頭髮變得怎麼樣？', answer: '茂密又濃綠', options: ['茂密又濃綠', '枯黃又稀疏', '全部掉光光', '結滿白霜'] },
+            { question: '【課文文意】《四季的頭髮》中，秋天風吹過時，大地的頭髮變成了什麼顏色？', answer: '金黃色或紅褐色', options: ['金黃色或紅褐色', '亮藍色與紫色', '深黑色與灰色', '粉紅色與天藍色'] },
+            { question: '【課文文意】《四季的頭髮》中，冬天時大地的「頭髮」發生了什麼變化？', answer: '白雪覆蓋像戴上滑雪板或白髮', options: ['白雪覆蓋像戴上滑雪板或白髮', '長滿鮮紅色的蘋果', '變成一片濃密的綠海', '全部變成紫色的花朵'] },
+            { question: '【課文文意】蒲公英成熟時，風一吹就像撐開了無數把什麼，飛向遠方去旅行？', answer: '小降落傘', options: ['小降落傘', '大雨傘', '小帆船', '熱氣球'] },
+            { question: '【修辭練習】「春風輕輕梳著大地的綠髮」運用了哪一種修辭法？', answer: '擬人', options: ['擬人', '設問', '排比', '誇飾'] },
+            { question: '【修辭練習】把「蒲公英的種子」比作「小降落傘」，這是運用了哪種修辭？', answer: '譬喻', options: ['譬喻', '映襯', '設問', '頂真'] },
+            { question: '【詞語搭配】下列哪一個語詞最適合用來形容「一陣接一陣的微風」？', answer: '陣陣涼風', options: ['陣陣涼風', '條條大路', '顆顆珍珠', '座座高山'] },
+            { question: '【詞語搭配】「（　）的草原」中最適合填入哪個形容詞？', answer: '一望無際', options: ['一望無際', '黑漆漆', '鬧哄哄', '面無血色'] },
+            { question: '【錯別字】「感動的淚水在她的眼框裡打轉。」句中的錯字應改為？', answer: '眶', options: ['眶', '筐', '框', '匡'] },
+            { question: '【錯別字】「蝴蝶在花叢間偏偏起舞，真是美麗。」句中的錯字應改為？', answer: '翩', options: ['翩', '偏', '篇', '騙'] },
+            { question: '【成語運用】形容「眼神充滿感動，眼眶裡含著淚水」的成語是？', answer: '熱淚盈眶', options: ['熱淚盈眶', '目不轉睛', '面無血色', '流連忘返'] },
+            { question: '【課文結構】《四季的頭髮》這首詩是依照什麼順序來描寫景物變化的？', answer: '時間順序（春、夏、秋、冬）', options: ['時間順序（春、夏、秋、冬）', '空間順序（由遠到近）', '人物順序（由老到少）', '大小順序（由大到小）'] }
+        ];
+
+        // 第九課〈阿白觀察記〉精選試題 (30題)
+        const lesson9Questions = [
+            { question: '【字詞義】「求偶」的意思是？', answer: '動物為吸引異性成為伴侶的行為', options: ['動物為吸引異性成為伴侶的行為', '動物尋找食物填飽肚子', '動物準備冬眠的動作', '動物遇到天敵時的逃跑'] },
+            { question: '【字詞義】「不敢越雷池一步」中的「雷池」比喻什麼？', answer: '不可隨便超過的範圍或界線', options: ['不可隨便超過的範圍或界線', '打雷時積水的小池塘', '專門養魚的水池', '森林裡最深的湖泊'] },
+            { question: '【字詞義】「急促」的意思是？', answer: '速度很快、時間很短，令人覺得匆忙', options: ['速度很快、時間很短，令人覺得匆忙', '動作非常緩慢悠閒', '聲音非常小聲溫柔', '心情十分平靜放鬆'] },
+            { question: '【字詞義】「招牌」在課文中除了指店門口的牌子，還用來比喻什麼？', answer: '最拿手、最有代表性的特色', options: ['最拿手、最有代表性的特色', '最便宜的商品價格', '最容易損壞的物品', '最不重要的裝飾品'] },
+            { question: '【字音】「塑膠」的「塑」讀音為何？', answer: 'ㄙㄨˋ', options: ['ㄙㄨˋ', 'ㄙㄨㄛˋ', 'ㄕㄨㄛˋ', 'ㄙㄨㄛ'] },
+            { question: '【字音】「振動」的「振」讀音為何？', answer: 'ㄓㄣˋ', options: ['ㄓㄣˋ', 'ㄓㄣ', 'ㄔㄣˊ', 'ㄓㄥˋ'] },
+            { question: '【字音】「黃褐色」的「褐」讀音為何？', answer: 'ㄏㄜˊ', options: ['ㄏㄜˊ', 'ㄏㄜˋ', 'ㄎㄜˇ', 'ㄐㄧㄝˊ'] },
+            { question: '【字音】「擾人」的「擾」讀音為何？', answer: 'ㄖㄠˇ', options: ['ㄖㄠˇ', 'ㄧㄡ', 'ㄖㄠˋ', 'ㄋㄠˇ'] },
+            { question: '【部首】「塑」字的部首是什麼？', answer: '土部', options: ['土部', '月部', '朔部', '肉部'] },
+            { question: '【部首】「擾」字的部首是什麼？', answer: '手部', options: ['手部', '尤部', '犬部', '攵部'] },
+            { question: '【部首】「豐」字的部首是什麼？', answer: '豆部', options: ['豆部', '曲部', '山部', '丰部'] },
+            { question: '【部首】「繞」字的部首是什麼？', answer: '糸部', options: ['糸部', '土部', '戈部', '兀部'] },
+            { question: '【形近字】「手機放在桌上一直（　）動，提醒有新訊息。」應填入？', answer: '振', options: ['振', '震', '陣', '賑'] },
+            { question: '【形近字】「昨天晚上發生了有感地（　），大家都嚇了一跳。」應填入？', answer: '震', options: ['震', '振', '陣', '晨'] },
+            { question: '【形近字】「他沿著操場跑道（　）圈慢跑。」應填入？', answer: '繞', options: ['繞', '澆', '燒', '曉'] },
+            { question: '【形近字】「每天早上我都會幫陽台上的花朵（　）水。」應填入？', answer: '澆', options: ['澆', '繞', '燒', '翹'] },
+            { question: '【詞語辨析】「他的呼吸十分（　），好像剛跑完一百公尺。」應填入？', answer: '急促', options: ['急促', '豐滿', '繞圈', '招牌'] },
+            { question: '【詞語辨析】「上課時隨意說話是非常（　）別人的行為。」應填入？', answer: '擾人', options: ['擾人', '求偶', '振動', '碎步'] },
+            { question: '【課文文意】《阿白觀察記》中，「阿白」是什麼動物？', answer: '白頭翁', options: ['白頭翁', '小白兔', '白鷺鷥', '大白鵝'] },
+            { question: '【課文文意】《阿白觀察記》中，阿白最明顯的外形特徵是什麼？', answer: '頭頂有一塊白色的羽毛', options: ['頭頂有一塊白色的羽毛', '全身都是鮮紅色的羽毛', '尾巴像孔雀一樣大', '嘴巴像老鷹一樣彎曲'] },
+            { question: '【課文文意】《阿白觀察記》中，阿白在窗前跳著「碎步」並振動翅膀，主要是在做什麼？', answer: '求偶或對著鏡子裡的自己展示', options: ['求偶或對著鏡子裡的自己展示', '肚子餓了在向作者討食物', '腳受傷了沒辦法正常走路', '正在練習飛翔的動作'] },
+            { question: '【課文文意】為什麼阿白會一直對著窗戶玻璃啄個不停或跳舞？', answer: '因為玻璃反射出牠自己的影子，誤以為是同伴或對手', options: ['因為玻璃反射出牠自己的影子，誤以為是同伴或對手', '因為玻璃上有黏著好吃的餅乾', '因為牠想飛進屋子裡吹冷氣', '因為牠喜歡玻璃冰冰涼涼的感覺'] },
+            { question: '【觀察方法】在寫觀察日記（如《阿白觀察記》）時，下列哪種做法最能寫出細節？', answer: '仔細觀察外形顏色、聲音與動作變化', options: ['仔細觀察外形顏色、聲音與動作變化', '隨便猜測動物心裡在想什麼', '只寫一句「牠好可愛」就結束', '完全不看動物直接抄書本'] },
+            { question: '【顏色詞】課文中用「黃褐色」和「巧克力色」來描寫什麼？', answer: '鳥兒羽毛的顏色層次', options: ['鳥兒羽毛的顏色層次', '天空晚霞的色彩變化', '花園裡泥土的顏色', '書桌上文具的顏色'] },
+            { question: '【修辭練習】「阿白像一位專業的舞者，在窗台上跳著輕快的碎步。」運用了哪種修辭？', answer: '譬喻與擬人', options: ['譬喻與擬人', '設問與反問', '誇飾與映襯', '排比與頂真'] },
+            { question: '【錯別字】「這家老店的招排牛肉麵非常好吃。」句中的錯字應改為？', answer: '牌', options: ['牌', '排', '徘', '脾'] },
+            { question: '【錯別字】「我們應該減少使用一次性塑交袋，保護地球。」句中的錯字應改為？', answer: '膠', options: ['膠', '交', '郊', '校'] },
+            { question: '【成語運用】弟弟很守規矩，從來「不敢越（　）一步」。應填入？', answer: '雷池', options: ['雷池', '池塘', '水缸', '草原'] },
+            { question: '【成語運用】形容「羽翼已經長得很豐滿，比喻力量已經成熟可以獨立」的成語是？', answer: '羽翼豐滿', options: ['羽翼豐滿', '鳥語花香', '驚弓之鳥', '一石二鳥'] },
+            { question: '【文體辨識】《阿白觀察記》屬於哪一種文體？', answer: '記敘文（觀察記錄）', options: ['記敘文（觀察記錄）', '童話寓言', '現代新詩', '書信應用文'] }
+        ];
+
+        // 第十課〈老鼠嫁女兒〉精選試題 (30題)
+        const lesson10Questions = [
+            { question: '【字詞義】「捨近求遠」的意思是？', answer: '放著眼前方便的不選，卻到遠處尋找', options: ['放著眼前方便的不選，卻到遠處尋找', '喜歡到很遠的地方去旅行', '把近處和遠處的東西都買回家', '走路時先走近路再走遠路'] },
+            { question: '【字詞義】「招架不住」的意思是？', answer: '抵擋不住、應付不了', options: ['抵擋不住、應付不了', '架子擺得不夠高', '招呼客人的態度很好', '非常輕鬆就能獲勝'] },
+            { question: '【字詞義】「鬧哄哄」的意思是？', answer: '形容許多人聚在一起，聲音非常吵雜熱鬧', options: ['形容許多人聚在一起，聲音非常吵雜熱鬧', '形容教室裡安靜得一點聲音也沒有', '形容大家都在傷心流淚的樣子', '形容天氣非常寒冷的樣子'] },
+            { question: '【字詞義】「害羞」的意思是？', answer: '心裡覺得不好意思、怕生而臉紅', options: ['心裡覺得不好意思、怕生而臉紅', '非常生氣想要罵人', '覺得無聊一直打哈欠', '感到十分驕傲得意'] },
+            { question: '【字音】「鬧哄哄」的「哄」在此處讀音為何？', answer: 'ㄏㄨㄥ', options: ['ㄏㄨㄥ', 'ㄏㄨㄥˇ', 'ㄏㄨㄥˋ', 'ㄍㄨㄥ'] },
+            { question: '【字音】「既然」的「既」讀音為何？', answer: 'ㄐㄧˋ', options: ['ㄐㄧˋ', 'ㄐㄧˊ', 'ㄐㄧˇ', 'ㄑㄧˋ'] },
+            { question: '【字音】「捨近求遠」的「捨」讀音為何？', answer: 'ㄕㄜˇ', options: ['ㄕㄜˇ', 'ㄕㄜˋ', 'ㄕㄜˊ', 'ㄕㄨˇ'] },
+            { question: '【字音】「隊伍」的「伍」讀音為何？', answer: 'ㄨˇ', options: ['ㄨˇ', 'ㄨˋ', 'ㄨˊ', 'ㄩˇ'] },
+            { question: '【部首】「羞」字的部首是什麼？', answer: '羊部', options: ['羊部', '丑部', '目部', '八部'] },
+            { question: '【部首】「既」字的部首是什麼？', answer: '无部', options: ['无部', '艮部', '白部', '日部'] },
+            { question: '【部首】「嫁」字的部首是什麼？', answer: '女部', options: ['女部', '家部', '宀部', '豕部'] },
+            { question: '【部首】「丈」字的部首是什麼？', answer: '一部', options: ['一部', '大部', '十部', '乂部'] },
+            { question: '【形近字】「（　）然下雨了，我們就留在室內看書吧！」應填入？', answer: '既', options: ['既', '即', '概', '慨'] },
+            { question: '【形近字】「火車（　）將進站，請旅客站在黃線後面。」應填入？', answer: '即', options: ['即', '既', '概', '溉'] },
+            { question: '【形近字】「小朋友們排成整齊的隊（　）準備進場。」應填入？', answer: '伍', options: ['伍', '五', '吾', '悟'] },
+            { question: '【課文文意】《老鼠嫁女兒》中，鼠爸爸一開始想把女兒嫁給誰？', answer: '世界上最偉大的人（太陽）', options: ['世界上最偉大的人（太陽）', '隔壁村莊的年輕老鼠', '森林裡最聰明的貓頭鷹', '會做豆粥的老婆婆'] },
+            { question: '【課文文意】《老鼠嫁女兒》中，太陽為什麼說自己不是最偉大的？', answer: '因為烏雲一來就能把太陽遮住', options: ['因為烏雲一來就能把太陽遮住', '因為太陽晚上就要回家睡覺', '因為太陽害怕下大雨', '因為太陽沒有風跑得快'] },
+            { question: '【課文文意】《老鼠嫁女兒》中，為什麼雲覺得風比自己更厲害？', answer: '因為風一吹就能把雲吹散', options: ['因為風一吹就能把雲吹散', '因為風的聲音比雷聲還大', '因為風可以讓太陽不見', '因為風能把牆壁吹倒'] },
+            { question: '【課文文意】《老鼠嫁女兒》中，為什麼大風吹不動高牆？', answer: '因為高牆又厚又堅固，擋住了風', options: ['因為高牆又厚又堅固，擋住了風', '因為大風吹累了想休息', '因為高牆會施展魔法', '因為太陽幫高牆擋住了風'] },
+            { question: '【課文文意】故事最後，鼠爸爸發現誰才是「比牆還要厲害」的對象？', answer: '會打洞的老鼠（鼠郎）', options: ['會打洞的老鼠（鼠郎）', '高高在上的太陽', '又厚又高的圍牆', '吹得呼呼響的大風'] },
+            { question: '【民俗文化】傳統民間故事裡，「老鼠娶親」通常是在農曆正月的哪一天？', answer: '初三', options: ['初三', '初一', '十五', '除夕'] },
+            { question: '【民俗文化】民間傳說農曆正月初三晚上要早點熄燈睡覺，是為了什麼？', answer: '不打擾老鼠娶親，並留下食物祝福牠們', options: ['不打擾老鼠娶親，並留下食物祝福牠們', '因為初三晚上會大停電', '因為隔天要早起去爬山', '因為怕貓咪跑進家裡'] },
+            { question: '【連接詞】「（　）大家都已經準備好了，我們就立刻出發吧！」應填入？', answer: '既然', options: ['既然', '雖然', '即使', '忽然'] },
+            { question: '【故事寓意】《老鼠嫁女兒》這個故事主要想告訴我們什麼道理？', answer: '每個人都有自己的長處，適合的才是最好的', options: ['每個人都有自己的長處，適合的才是最好的', '太陽是世界上唯一最強大的事物', '遇到困難時只要躲在牆角就好', '結婚一定要找最有名氣的人'] },
+            { question: '【詞語辨析】「下課鐘聲一響，走廊上頓時變得（　）的。」應填入？', answer: '鬧哄哄', options: ['鬧哄哄', '黑漆漆', '陰森森', '白茫茫'] },
+            { question: '【錯別字】「小妹妹第一次上台表演，感到非常害修。」句中的錯字應改為？', answer: '羞', options: ['羞', '修', '休', '收'] },
+            { question: '【錯別字】「這件事明明很簡單，你何必捨近求遠呢？」句中有幾個錯字？', answer: '零個（完全正確）', options: ['零個（完全正確）', '一個', '兩個', '三個'] },
+            { question: '【成語運用】形容「放著近處方便的不求，卻到遠處尋找」的成語是？', answer: '捨近求遠', options: ['捨近求遠', '近水樓台', '遠走高飛', '捨己為人'] },
+            { question: '【修辭練習】故事中鼠爸爸依序去拜訪太陽、雲、風、牆，這種情節安排稱為什麼？', answer: '層遞（連鎖式結構）', options: ['層遞（連鎖式結構）', '倒敘法', '首尾呼應', '映襯對比'] },
+            { question: '【連鎖順序】故事中「誰怕誰」的正確順序是？', answer: '太陽怕雲 → 雲怕風 → 風怕牆 → 牆怕老鼠', options: ['太陽怕雲 → 雲怕風 → 風怕牆 → 牆怕老鼠', '風怕太陽 → 雲怕牆 → 牆怕風 → 老鼠怕雲', '牆怕太陽 → 太陽怕風 → 風怕老鼠 → 雲怕牆', '雲怕太陽 → 風怕雲 → 老鼠怕牆 → 牆怕風'] }
+        ];
+
+        // 第十一課〈豆粥婆婆〉精選試題 (30題)
+        const lesson11Questions = [
+            { question: '【字詞義】「齒頰留香」的意思是？', answer: '食物非常美味，吃完口中仍留有香氣', options: ['食物非常美味，吃完口中仍留有香氣', '牙齒和臉頰都塗了香水', '刷完牙後嘴巴很乾淨', '說話的聲音非常好聽'] },
+            { question: '【字詞義】「面無血色」的意思是？', answer: '因害怕或生病而臉色非常蒼白', options: ['因害怕或生病而臉色非常蒼白', '臉上畫了白色的顏料', '曬太陽曬得非常黝黑', '運動完臉色紅通通的'] },
+            { question: '【字詞義】「苦苦哀求」的意思是？', answer: '非常難過、誠懇地不斷請求別人幫忙', options: ['非常難過、誠懇地不斷請求別人幫忙', '生氣地命令別人做事', '開心地和大家一起唱歌', '大聲地指責別人的錯誤'] },
+            { question: '【字詞義】「紛紛」的意思是？', answer: '形容許多人或事物接二連三地出現', options: ['形容許多人或事物接二連三地出現', '形容只有一個人孤單地走路', '形容速度非常慢吞吞', '形容聲音非常小聲'] },
+            { question: '【字音】「草蓆」的「蓆」讀音為何？', answer: 'ㄒㄧˊ', options: ['ㄒㄧˊ', 'ㄒㄧ', 'ㄒㄧˇ', 'ㄉㄨˋ'] },
+            { question: '【字音】「水缸」的「缸」讀音為何？', answer: 'ㄍㄤ', options: ['ㄍㄤ', 'ㄍㄤˇ', 'ㄍㄤˋ', 'ㄎㄤ'] },
+            { question: '【字音】「栗子」的「栗」讀音為何？', answer: 'ㄌㄧˋ', options: ['ㄌㄧˋ', 'ㄙㄨˋ', 'ㄌㄧˊ', 'ㄒㄧ'] },
+            { question: '【字音】「藍蟹」的「蟹」讀音為何？', answer: 'ㄒㄧㄝˋ', options: ['ㄒㄧㄝˋ', 'ㄐㄧㄝˇ', 'ㄒㄧㄝˇ', 'ㄒㄧㄚ'] },
+            { question: '【部首】「栗」字的部首是什麼？', answer: '木部', options: ['木部', '西部', '米部', '示部'] },
+            { question: '【部首】「蟹」字的部首是什麼？', answer: '虫部', options: ['虫部', '角部', '刀部', '牛部'] },
+            { question: '【部首】「缸」字的部首是什麼？', answer: '缶部', options: ['缶部', '工部', '石部', '瓦部'] },
+            { question: '【部首】「哀」字的部首是什麼？', answer: '口部', options: ['口部', '衣部', '亠部', '亠衣部'] },
+            { question: '【形近字】「秋天到了，山上的（　）子成熟了。」應填入？', answer: '栗', options: ['栗', '粟', '慄', '票'] },
+            { question: '【形近字】「夏天睡在涼爽的竹（　）上非常舒服。」應填入？', answer: '蓆', options: ['蓆', '席', '度', '庶'] },
+            { question: '【形近字】「婆婆把紅豆倒進大水（　）裡清洗。」應填入？', answer: '缸', options: ['缸', '缺', '罐', '鋼'] },
+            { question: '【課文文意】《豆粥婆婆》中，大老虎來到婆婆家，本來想要做什麼？', answer: '把豆粥婆婆吃掉', options: ['把豆粥婆婆吃掉', '幫婆婆一起煮紅豆粥', '向婆婆借一把雨傘', '在婆婆家門口睡午覺'] },
+            { question: '【課文文意】婆婆請老虎等什麼時候再來吃她？', answer: '等冬天收成、煮好香噴噴的紅豆粥時', options: ['等冬天收成、煮好香噴噴的紅豆粥時', '等明年春天花開的時候', '等太陽下山月亮出來時', '等下大雨淹水的時候'] },
+            { question: '【課文文意】《豆粥婆婆》中，婆婆用什麼美食招待前來幫忙的夥伴們？', answer: '香甜美味的紅豆粥', options: ['香甜美味的紅豆粥', '熱騰騰的牛肉麵', '剛烤好的鳳梨酥', '冰涼的芒果冰'] },
+            { question: '【課文文意】《豆粥婆婆》中，是誰集結起來一起幫忙婆婆打敗大老虎？', answer: '栗子、藍蟹、草蓆、水缸等夥伴', options: ['栗子、藍蟹、草蓆、水缸等夥伴', '森林裡的獅子與大象', '村莊裡的獵人與士兵', '天上的太陽與白雲'] },
+            { question: '【課文文意】故事中，栗子躲在哪裡攻擊大老虎？', answer: '躲在灶裡的熱灰中，跳出來燙傷老虎', options: ['躲在灶裡的熱灰中，跳出來燙傷老虎', '躲在屋頂上丟石頭', '躲在門後面絆倒老虎', '躲在水井裡噴水'] },
+            { question: '【課文文意】故事中，藍蟹躲在水缸裡做了什麼事？', answer: '用大螯緊緊夾住老虎的鼻子（或尾巴）', options: ['用大螯緊緊夾住老虎的鼻子（或尾巴）', '請老虎喝一口冷水', '唱歌給老虎聽', '幫老虎洗臉'] },
+            { question: '【課文文意】最後草蓆和背架如何合力把大老虎制伏？', answer: '草蓆把老虎捲起來，背架把牠背到河裡丟掉', options: ['草蓆把老虎捲起來，背架把牠背到河裡丟掉', '草蓆請老虎躺在上面睡覺', '背架把紅豆粥倒在老虎頭上', '草蓆變成飛毯帶婆婆飛走'] },
+            { question: '【詞語辨析】「停電的夜晚，整間屋子（　）的，伸手不見五指。」應填入？', answer: '黑漆漆', options: ['黑漆漆', '白茫茫', '鬧哄哄', '暖呼呼'] },
+            { question: '【詞語辨析】「這座廢棄的老房子看起來（　）的，讓人不敢靠近。」應填入？', answer: '陰森森', options: ['陰森森', '亮晶晶', '笑嘻嘻', '綠油油'] },
+            { question: '【詞語辨析】「他跪在地上（　），希望大家能再給他一次機會。」應填入？', answer: '苦苦哀求', options: ['苦苦哀求', '齒頰留香', '翩翩起舞', '目不轉睛'] },
+            { question: '【故事寓意】《豆粥婆婆》的故事告訴我們什麼道理？', answer: '團結合作與運用智慧，弱小也能戰勝強大', options: ['團結合作與運用智慧，弱小也能戰勝強大', '遇到危險時只要大哭就能解決', '紅豆粥只能煮給老虎吃', '一個人單打獨鬥最厲害'] },
+            { question: '【錯別字】「媽媽煮的紅豆湯真是令人齒夾留香。」句中的錯字應改為？', answer: '頰', options: ['頰', '夾', '俠', '峽'] },
+            { question: '【錯別字】「聽到這個可怕的消息，他嚇得面無血色。」句中有幾個錯字？', answer: '零個（完全正確）', options: ['零個（完全正確）', '一個', '兩個', '三個'] },
+            { question: '【量詞搭配】下列哪一個量詞最適合用來形容「水缸」？', answer: '一口水缸', options: ['一口水缸', '一張水缸', '一條水缸', '一朵水缸'] },
+            { question: '【疊字詞結構】下列哪個語詞和「黑漆漆、陰森森」的結構相同（ABB式）？', answer: '白茫茫', options: ['白茫茫', '古色古香', '翩翩起舞', '苦苦哀求'] }
+        ];
+
+        // 第十二課〈戴斗笠的地藏〉精選試題 (30題)
+        const lesson12Questions = [
+            { question: '【字詞義】「白茫茫」的意思是？', answer: '形容一片白色、看不清楚遠方的樣子', options: ['形容一片白色、看不清楚遠方的樣子', '形容心裡非常急忙的樣子', '形容白紙上寫滿了字', '形容白天太陽很刺眼'] },
+            { question: '【字詞義】「傍晚」是指一天的什麼時候？', answer: '太陽快要下山、天色漸暗的黃昏', options: ['太陽快要下山、天色漸暗的黃昏', '太陽剛升起的清晨', '太陽在頭頂的正中午', '大家都在睡覺的半夜'] },
+            { question: '【字詞義】「貧苦」的意思是？', answer: '生活非常窮困、辛苦', options: ['生活非常窮困、辛苦', '生活非常富裕快樂', '工作非常輕鬆悠閒', '身體非常健康強壯'] },
+            { question: '【字詞義】「祈求」的意思是？', answer: '誠心向神明或上天許願請求', options: ['誠心向神明或上天許願請求', '大聲地向朋友借錢', '生氣地要求別人道歉', '隨便猜測明天的天氣'] },
+            { question: '【字音】「嘗嘗」的「嘗」讀音為何？', answer: 'ㄔㄤˊ', options: ['ㄔㄤˊ', 'ㄔㄤ', 'ㄕㄤˇ', 'ㄊㄤˊ'] },
+            { question: '【字音】「便宜」在此處指價錢低，讀音為何？', answer: 'ㄆㄧㄢˊ ㄧˊ', options: ['ㄆㄧㄢˊ ㄧˊ', 'ㄅㄧㄢˋ ㄧˊ', 'ㄆㄧㄢˋ ㄧˋ', 'ㄅㄧㄢˋ ㄧˋ'] },
+            { question: '【字音】「傍晚」的「傍」讀音為何？', answer: 'ㄅㄤˋ', options: ['ㄅㄤˋ', 'ㄆㄤˊ', 'ㄅㄤ', 'ㄆㄤˋ'] },
+            { question: '【字音】「斗笠」的「笠」讀音為何？', answer: 'ㄌㄧˋ', options: ['ㄌㄧˋ', 'ㄌㄧˊ', 'ㄌㄧˇ', 'ㄨㄟˋ'] },
+            { question: '【部首】「貧」字的部首是什麼？', answer: '貝部', options: ['貝部', '分部', '刀部', '八部'] },
+            { question: '【部首】「妻」字的部首是什麼？', answer: '女部', options: ['女部', '十部', '一部', '手部'] },
+            { question: '【部首】「祈」字的部首是什麼？', answer: '示部', options: ['示部', '斤部', '衣部', 'ネ部'] },
+            { question: '【部首】「離」字的部首是什麼？', answer: '隹部', options: ['隹部', '离部', '禸部', '一部'] },
+            { question: '【形近字】「這家店的東西價格非常（　）宜。」應填入？', answer: '便', options: ['便', '使', '更', '硬'] },
+            { question: '【形近字】「媽媽煮了一鍋雞湯，叫我先（　）嘗味道。」應填入？', answer: '嘗', options: ['嘗', '常', '賞', '堂'] },
+            { question: '【形近字】「雖然生活（　）苦，但老夫妻依然樂觀善良。」應填入？', answer: '貧', options: ['貧', '貪', '賞', '貴'] },
+            { question: '【課文文意】《戴斗笠的地藏》中，老先生原本編織斗笠拿到鎮上賣，是為了買什麼？', answer: '買年糕（或食物）回家過年', options: ['買年糕（或食物）回家過年', '買一件昂貴的新大衣', '買一匹駿馬來代步', '買許多漂亮的琉璃珠'] },
+            { question: '【課文文意】為什麼老先生在鎮上站了很久，卻一頂斗笠也沒有賣出去？', answer: '因為大家都忙著辦年貨，沒有人需要買斗笠', options: ['因為大家都忙著辦年貨，沒有人需要買斗笠', '因為老先生把價錢定得太貴了', '因為斗笠全部都被大風吹走了', '因為老先生忘記帶斗笠出門'] },
+            { question: '【課文文意】老先生在風雪中看到六尊地藏菩薩石像時，做了什麼善舉？', answer: '把斗笠戴在地藏頭上，並用自己的頭巾補上', options: ['把斗笠戴在地藏頭上，並用自己的頭巾補上', '把地藏石像搬回自己家裡', '向地藏石像許願要發大財', '把地藏石像身上的雪拍掉就離開'] },
+            { question: '【課文文意】為什麼最後一尊地藏菩薩戴的是老先生的頭巾而不是斗笠？', answer: '因為老先生只有五頂斗笠，不夠分給六尊地藏', options: ['因為老先生只有五頂斗笠，不夠分給六尊地藏', '因為最後一尊地藏不喜歡戴斗笠', '因為第六頂斗笠掉進河裡了', '因為頭巾比斗笠還要貴'] },
+            { question: '【課文文意】老先生兩手空空回家後，老奶奶的反應是什麼？', answer: '一點也不生氣，反而稱讚老先生做得好', options: ['一點也不生氣，反而稱讚老先生做得好', '生氣地責罵老先生太浪費', '難過得整晚都沒有睡覺', '立刻出門把斗笠全部拿回來'] },
+            { question: '【課文文意】除夕夜半夜時，老夫妻聽見屋外傳來什麼聲音？', answer: '一陣陣整齊沉重的腳步聲與吆喝聲', options: ['一陣陣整齊沉重的腳步聲與吆喝聲', '小鳥在樹枝上唱歌的聲音', '鎮上放鞭炮慶祝的聲音', '小河流水嘩啦啦的聲音'] },
+            { question: '【課文文意】故事最後，是誰在除夕夜送來滿滿的年糕與食物報答老夫妻？', answer: '戴著斗笠的六尊地藏菩薩', options: ['戴著斗笠的六尊地藏菩薩', '鎮上賣年糕的老闆', '路過的好心旅人', '隔壁村莊的年輕人'] },
+            { question: '【詞語辨析】「這雙運動鞋不但價格（　），而且非常（　）。」應依序填入？', answer: '便宜／耐用', options: ['便宜／耐用', '貧苦／離開', '祈求／繼續', '打算／傍晚'] },
+            { question: '【詞語辨析】「我們誠心向神明（　），希望新的一年大家都能平安健康。」應填入？', answer: '祈求', options: ['祈求', '嘗嘗', '離開', '打算'] },
+            { question: '【詞語辨析】「你這個週末（　）去哪裡玩呢？」應填入？', answer: '打算', options: ['打算', '繼續', '傍晚', '便宜'] },
+            { question: '【故事寓意】《戴斗笠的地藏》這個故事主要想傳達什麼美德？', answer: '善良助人、不求回報的溫暖愛心', options: ['善良助人、不求回報的溫暖愛心', '做生意一定要賺大錢才行', '下大雪的時候千萬不能出門', '買東西一定要殺價到最便宜'] },
+            { question: '【錯別字】「這對老夫凄雖然生活清苦，但感情非常好。」句中的錯字應改為？', answer: '妻', options: ['妻', '凄', '淒', '棲'] },
+            { question: '【錯別字】「下雪過後，整座山頭白茫茫一片，美極了。」句中有幾個錯字？', answer: '零個（完全正確）', options: ['零個（完全正確）', '一個', '兩個', '三個'] },
+            { question: '【詞語辨析】「雖然遇到了困難，但我們決定（　）努力，絕不放棄。」應填入？', answer: '繼續', options: ['繼續', '離開', '貧苦', '傍晚'] },
+            { question: '【成語運用】形容「做了善事之後得到美好的回報」的成語是？', answer: '善有善報', options: ['善有善報', '捨近求遠', '招架不住', '一散千里'] }
+        ];
+
+        // 完整 7～12 課懶人包資料庫
+        let lessonBank = {
+            lesson7: {
+                name: '第七課 到此「藝」遊',
+                items: JSON.parse(JSON.stringify(lesson7Questions))
+            },
+            lesson8: {
+                name: '第八課 四季的頭髮',
+                items: JSON.parse(JSON.stringify(lesson8Questions))
+            },
+            lesson9: {
+                name: '第九課 阿白觀察記',
+                items: JSON.parse(JSON.stringify(lesson9Questions))
+            },
+            lesson10: {
+                name: '第十課 老鼠嫁女兒',
+                items: JSON.parse(JSON.stringify(lesson10Questions))
+            },
+            lesson11: {
+                name: '第十一課 豆粥婆婆',
+                items: JSON.parse(JSON.stringify(lesson11Questions))
+            },
+            lesson12: {
+                name: '第十二課 戴斗笠的地藏',
+                items: JSON.parse(JSON.stringify(lesson12Questions))
+            }
+        };
+
+        let currentLessonKey = 'lesson7';
+        let questions = lessonBank[currentLessonKey].items;
+        let currentIndex = -1;
+        let gameStarted = false;
+        let scoreBoy = 0;
+        let scoreGirl = 0;
+
+        // 單回合狀態控制
+        let roundSolved = false;
+        let boyLockedThisRound = false;
+        let girlLockedThisRound = false;
+        let boyShuffledOptions = [];
+        let girlShuffledOptions = [];
+
+        window.onload = function() {
+            syncLessonSelectors();
+            updateUI();
+        };
+
+        // 同步更新頂部下拉選單與課次顯示
+        function syncLessonSelectors() {
+            const selectEl = document.getElementById('headerLessonSelect');
+            if (selectEl) {
+                selectEl.innerHTML = '';
+                Object.keys(lessonBank).forEach(key => {
+                    const opt = document.createElement('option');
+                    opt.value = key;
+                    opt.textContent = `${lessonBank[key].name} (${lessonBank[key].items.length}題)`;
+                    if (key === currentLessonKey) opt.selected = true;
+                    selectEl.appendChild(opt);
+                });
+            }
+            const lessonBadge = document.getElementById('currentLessonBadge');
+            if (lessonBadge && lessonBank[currentLessonKey]) {
+                lessonBadge.innerText = lessonBank[currentLessonKey].name;
+            }
+        }
+
+        // 洗牌演算法 (確保男女兩邊順序不同)
+        function getShuffledPair(optionsArray) {
+            const shuffle = (arr) => {
+                const copy = [...arr];
+                for (let i = copy.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [copy[i], copy[j]] = [copy[j], copy[i]];
+                }
+                return copy;
+            };
+
+            const list1 = shuffle(optionsArray);
+            let list2 = shuffle(optionsArray);
+
+            // 若元素大於1個，盡量避免兩邊順序完全一模一樣
+            let attempts = 0;
+            while (optionsArray.length > 1 && JSON.stringify(list1) === JSON.stringify(list2) && attempts < 10) {
+                list2 = shuffle(optionsArray);
+                attempts++;
+            }
+            return { boy: list1, girl: list2 };
+        }
+
+        function updateScoreDisplay() {
+            const boyEl = document.getElementById('scoreBoy');
+            const girlEl = document.getElementById('scoreGirl');
+
+            boyEl.innerText = scoreBoy;
+            girlEl.innerText = scoreGirl;
+
+            // 若為負分，給予醒目提示色
+            boyEl.className = scoreBoy < 0 
+                ? 'text-3xl md:text-4xl font-black tracking-wider text-rose-200 underline decoration-rose-400' 
+                : 'text-3xl md:text-4xl font-black tracking-wider text-yellow-300';
+
+            girlEl.className = scoreGirl < 0 
+                ? 'text-3xl md:text-4xl font-black tracking-wider text-yellow-200 underline decoration-white' 
+                : 'text-3xl md:text-4xl font-black tracking-wider text-yellow-300';
+        }
+
+        function updateUI() {
+            document.getElementById('questionCount').innerText = questions.length;
+            syncLessonSelectors();
+            updateScoreDisplay();
+
+            const nextBtn = document.getElementById('btnNext');
+            const boyContainer = document.getElementById('boyOptionsContainer');
+            const girlContainer = document.getElementById('girlOptionsContainer');
+            const targetCharEl = document.getElementById('targetChar');
+            const questionBoxEl = document.getElementById('questionBox');
+
+            // 尚未開始遊戲狀態
+            if (!gameStarted || currentIndex === -1) {
+                questionBoxEl.classList.add('tianzige');
+                targetCharEl.innerText = '？';
+                targetCharEl.className = 'text-7xl md:text-8xl font-black text-indigo-600 z-20 tracking-tighter';
+                document.getElementById('targetRadical').innerText = '-';
+                document.getElementById('currentProgress').innerText = `0 / ${questions.length}`;
+                document.getElementById('questionTip').innerText = `【${lessonBank[currentLessonKey].name}】準備好了嗎？`;
+                document.getElementById('roundStatusTip').innerText = '點擊下方按鈕開始挑戰';
+                document.getElementById('boyStatus').innerText = '等待出題...';
+                document.getElementById('girlStatus').innerText = '等待出題...';
+                nextBtn.innerHTML = '開始第一題 <i class="fa-solid fa-play"></i>';
+                document.getElementById('answerTip').classList.add('opacity-0');
+
+                const placeholder = `
+                    <div class="col-span-2 text-center text-white/80 font-bold text-lg py-12 bg-white/10 rounded-2xl border border-white/20">
+                        題目開始後將顯示 4 個選項
+                    </div>`;
+                boyContainer.innerHTML = placeholder;
+                girlContainer.innerHTML = placeholder;
+                return;
+            }
+
+            if (questions.length === 0) {
+                targetCharEl.innerText = '無題目';
+                targetCharEl.className = 'text-4xl font-black text-slate-400 z-20';
+                document.getElementById('currentProgress').innerText = '0 / 0';
+                return;
+            }
+
+            const q = questions[currentIndex];
+            // 單字時保留田字格，長問題時移除田字格並依文字長度動態放大字體
+            if (q.question.length === 1) {
+                questionBoxEl.classList.add('tianzige');
+                targetCharEl.className = 'text-9xl md:text-[11.5rem] font-black text-slate-800 z-20 tracking-tighter';
+                document.getElementById('questionTip').innerText = '請選出這個字的部首：';
+            } else {
+                questionBoxEl.classList.remove('tianzige');
+                let fontSizeClass = 'text-5xl md:text-6xl lg:text-[3.75rem]';
+                if (q.question.length > 42) {
+                    fontSizeClass = 'text-3xl md:text-4xl lg:text-[2.75rem]';
+                } else if (q.question.length > 26) {
+                    fontSizeClass = 'text-4xl md:text-5xl lg:text-[3.2rem]';
+                }
+                targetCharEl.className = `${fontSizeClass} font-black text-slate-900 z-20 leading-snug text-left w-full`;
+                document.getElementById('questionTip').innerText = '請搶答選出正確答案：';
+            }
+
+            targetCharEl.innerText = q.question;
+            document.getElementById('targetRadical').innerText = q.answer;
+            document.getElementById('currentProgress').innerText = `${currentIndex + 1} / ${questions.length}`;
+            nextBtn.innerHTML = '下一題 <i class="fa-solid fa-arrow-right"></i>';
+
+            if (roundSolved) {
+                document.getElementById('answerTip').classList.remove('opacity-0');
+            } else {
+                document.getElementById('answerTip').classList.add('opacity-0');
+            }
+
+            renderTeamOptions('boy', boyShuffledOptions);
+            renderTeamOptions('girl', girlShuffledOptions);
+        }
+
+        function renderTeamOptions(team, options) {
+            const container = document.getElementById(team === 'boy' ? 'boyOptionsContainer' : 'girlOptionsContainer');
+            const isTeamLocked = team === 'boy' ? boyLockedThisRound : girlLockedThisRound;
+            const correctAns = questions[currentIndex].answer;
+
+            container.innerHTML = '';
+
+            options.forEach((opt, idx) => {
+                const btn = document.createElement('button');
+                const labels = ['A', 'B', 'C', 'D'];
+                const label = labels[idx] || '';
+
+                // 依據選項文字長度自動調整字體大小
+                let optFontSize = 'text-4xl md:text-5xl lg:text-[3.35rem]';
+                if (opt.length > 10) {
+                    optFontSize = 'text-xl md:text-2xl lg:text-[1.75rem]';
+                } else if (opt.length > 5) {
+                    optFontSize = 'text-2xl md:text-3xl lg:text-[2.2rem]';
+                }
+
+                let btnClass = `p-2.5 md:p-3.5 rounded-2xl font-black ${optFontSize} shadow-lg transition transform flex flex-col items-center justify-center gap-1 min-h-[145px] md:min-h-[175px] border-b-4 `;
+
+                if (roundSolved) {
+                    if (opt === correctAns) {
+                        btnClass += 'bg-emerald-400 border-emerald-700 text-slate-900 scale-105 ring-4 ring-white';
+                    } else {
+                        btnClass += 'bg-white/30 border-white/20 text-white/50 cursor-not-allowed';
+                    }
+                    btn.disabled = true;
+                } else if (isTeamLocked) {
+                    btnClass += 'bg-slate-800/50 border-slate-900/50 text-white/40 cursor-not-allowed';
+                    btn.disabled = true;
+                } else {
+                    btnClass += 'bg-white hover:bg-yellow-50 active:scale-95 text-slate-800 border-slate-300 cursor-pointer';
+                    btn.onclick = () => handleOptionSelect(team, opt, btn);
+                }
+
+                btn.className = btnClass;
+                btn.innerHTML = `
+                    <span class="text-sm md:text-base font-extrabold px-3 py-0.5 rounded-full ${roundSolved && opt === correctAns ? 'bg-emerald-700 text-white' : 'bg-slate-200 text-slate-700'}">${label}</span>
+                    <span class="mt-1 break-words leading-snug">${opt}</span>
+                `;
+                container.appendChild(btn);
+            });
+        }
+
+        function handleOptionSelect(team, selectedOption, btnElement) {
+            if (!gameStarted || roundSolved) return;
+            if (team === 'boy' && boyLockedThisRound) return;
+            if (team === 'girl' && girlLockedThisRound) return;
+
+            const currentQ = questions[currentIndex];
+            const isCorrect = (selectedOption === currentQ.answer);
+            const teamName = team === 'boy' ? '男生組' : '女生組';
+
+            if (isCorrect) {
+                playSound('correct');
+                if (team === 'boy') {
+                    scoreBoy += 10;
+                    document.getElementById('boyStatus').innerText = '🎉 搶答成功！+10 分';
+                    document.getElementById('girlStatus').innerText = '慢了一步！';
+                } else {
+                    scoreGirl += 10;
+                    document.getElementById('girlStatus').innerText = '🎉 搶答成功！+10 分';
+                    document.getElementById('boyStatus').innerText = '慢了一步！';
+                }
+
+                roundSolved = true;
+                document.getElementById('roundStatusTip').innerText = `🎉 ${teamName} 搶答正確 (+10分)！`;
+                document.getElementById('roundStatusTip').className = 'mt-2 text-sm md:text-base font-extrabold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-lg';
+                updateUI();
+            } else {
+                playSound('wrong');
+                if (team === 'boy') {
+                    scoreBoy -= 5;
+                    boyLockedThisRound = true;
+                    document.getElementById('boyStatus').innerText = '❌ 答錯扣 5 分！等待女生組作答';
+                } else {
+                    scoreGirl -= 5;
+                    girlLockedThisRound = true;
+                    document.getElementById('girlStatus').innerText = '❌ 答錯扣 5 分！等待男生組作答';
+                }
+
+                updateScoreDisplay();
+
+                if (boyLockedThisRound && girlLockedThisRound) {
+                    roundSolved = true;
+                    document.getElementById('roundStatusTip').innerText = '💥 雙方皆答錯！公佈正確答案';
+                    document.getElementById('roundStatusTip').className = 'mt-2 text-sm md:text-base font-extrabold text-rose-700 bg-rose-100 px-3 py-1 rounded-lg';
+                    document.getElementById('boyStatus').innerText = '雙方皆答錯';
+                    document.getElementById('girlStatus').innerText = '雙方皆答錯';
+                    updateUI();
+                } else {
+                    const otherTeam = team === 'boy' ? '女生組' : '男生組';
+                    document.getElementById('roundStatusTip').innerText = `⚠️ ${teamName}答錯 (-5分)！換${otherTeam}回答！`;
+                    document.getElementById('roundStatusTip').className = 'mt-2 text-sm md:text-base font-extrabold text-amber-800 bg-amber-100 px-3 py-1 rounded-lg animate-shake';
+                    
+                    renderTeamOptions('boy', boyShuffledOptions);
+                    renderTeamOptions('girl', girlShuffledOptions);
+                }
+            }
+        }
+
+        function startRound() {
+            const currentQ = questions[currentIndex];
+            roundSolved = false;
+            boyLockedThisRound = false;
+            girlLockedThisRound = false;
+
+            const shuffled = getShuffledPair(currentQ.options);
+            boyShuffledOptions = shuffled.boy;
+            girlShuffledOptions = shuffled.girl;
+
+            document.getElementById('boyStatus').innerText = '🔥 搶答進行中！';
+            document.getElementById('girlStatus').innerText = '🔥 搶答進行中！';
+            document.getElementById('roundStatusTip').innerText = '🔥 雙方同時搶答中！';
+            document.getElementById('roundStatusTip').className = 'mt-2 text-sm md:text-base font-extrabold text-indigo-600 bg-indigo-50 px-3 py-1 rounded-lg';
+
+            updateUI();
+        }
+
+        function nextQuestion() {
+            if (questions.length === 0) {
+                showAlert('目前此課次沒有題目，請先在「題庫管理」新增題目！');
+                return;
+            }
+
+            if (!gameStarted) {
+                gameStarted = true;
+                currentIndex = 0;
+            } else if (currentIndex < questions.length - 1) {
+                currentIndex++;
+            } else {
+                currentIndex = 0;
+                showAlert('已到達本課最後一題，將重新從第一題開始！');
+            }
+            startRound();
+        }
+
+        function resetGame() {
+            scoreBoy = 0;
+            scoreGirl = 0;
+            currentIndex = -1;
+            gameStarted = false;
+            roundSolved = false;
+            boyLockedThisRound = false;
+            girlLockedThisRound = false;
+            updateUI();
+            showAlert('得分與題目進度已重置！');
+        }
+
+        // ==========================================
+        // 課別切換與題庫管理功能
+        // ==========================================
+        function switchLesson(lessonKey) {
+            if (!lessonBank[lessonKey]) return;
+            currentLessonKey = lessonKey;
+            questions = lessonBank[currentLessonKey].items;
+            currentIndex = -1;
+            gameStarted = false;
+            roundSolved = false;
+            boyLockedThisRound = false;
+            girlLockedThisRound = false;
+
+            renderLessonTabs();
+            renderQuestionList();
+            updateUI();
+        }
+
+        function createNewLesson() {
+            const nameInput = document.getElementById('newLessonNameInput');
+            const lessonName = nameInput.value.trim();
+            if (!lessonName) {
+                showAlert('請先輸入新課次名稱（例如：第十三課）！');
+                return;
+            }
+            const newKey = `lesson_${Date.now()}`;
+            lessonBank[newKey] = {
+                name: lessonName,
+                items: []
+            };
+            nameInput.value = '';
+            switchLesson(newKey);
+            showAlert(`已建立「${lessonName}」，請在下方新增選擇題！`);
+        }
+
+        function renderLessonTabs() {
+            const container = document.getElementById('lessonTabsContainer');
+            if (!container) return;
+            container.innerHTML = '';
+
+            Object.keys(lessonBank).forEach(key => {
+                const lesson = lessonBank[key];
+                const isActive = key === currentLessonKey;
+                const btn = document.createElement('button');
+                btn.className = isActive
+                    ? 'px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-black text-xs md:text-sm shadow transition'
+                    : 'px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs md:text-sm transition';
+                btn.textContent = `${lesson.name} (${lesson.items.length}題)`;
+                btn.onclick = () => switchLesson(key);
+                container.appendChild(btn);
+            });
+        }
+
+        function openQuestionModal() {
+            renderLessonTabs();
+            renderQuestionList();
+            document.getElementById('questionModal').classList.remove('hidden');
+        }
+
+        function closeQuestionModal() {
+            document.getElementById('questionModal').classList.add('hidden');
+            if (gameStarted && questions.length > 0) {
+                if (currentIndex >= questions.length) {
+                    currentIndex = 0;
+                }
+                startRound();
+            } else {
+                updateUI();
+            }
+        }
+
+        function renderQuestionList() {
+            const listEl = document.getElementById('questionList');
+            listEl.innerHTML = '';
+
+            if (questions.length === 0) {
+                listEl.innerHTML = '<div class="text-center text-slate-400 py-6 font-bold">目前此課次尚無題目，請從上方表單新增！</div>';
+                return;
+            }
+
+            questions.forEach((q, idx) => {
+                const item = document.createElement('div');
+                item.className = 'flex justify-between items-center bg-slate-100 px-4 py-2.5 rounded-xl gap-2';
+                const wrongOpts = q.options.filter(o => o !== q.answer).join('、');
+                item.innerHTML = `
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 font-bold overflow-hidden">
+                        <span class="text-slate-400 text-xs shrink-0">#${idx + 1}</span>
+                        <span class="text-base text-slate-800 truncate">${q.question}</span>
+                        <span class="text-xs text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md shrink-0">答：${q.answer}</span>
+                        <span class="text-xs text-slate-500 truncate">干擾：${wrongOpts}</span>
+                    </div>
+                    <button onclick="removeQuestion(${idx})" class="text-rose-500 hover:text-rose-700 p-2 shrink-0">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                `;
+                listEl.appendChild(item);
+            });
+        }
+
+        function addQuestion() {
+            const qText = document.getElementById('newQuestionText').value.trim();
+            const correctAns = document.getElementById('newCorrectAns').value.trim();
+            const wrong1 = document.getElementById('newWrong1').value.trim();
+            const wrong2 = document.getElementById('newWrong2').value.trim();
+            const wrong3 = document.getElementById('newWrong3').value.trim();
+
+            if (!qText || !correctAns || !wrong1 || !wrong2 || !wrong3) {
+                showAlert('請完整填寫「題目、正確答案」以及「3個錯誤選項」！');
+                return;
+            }
+
+            const allOpts = [correctAns, wrong1, wrong2, wrong3];
+            const uniqueOpts = new Set(allOpts);
+            if (uniqueOpts.size < 4) {
+                showAlert('四個選項的內容不能重複喔！請檢查一下。');
+                return;
+            }
+
+            questions.push({
+                question: qText,
+                answer: correctAns,
+                options: allOpts
+            });
+
+            document.getElementById('newQuestionText').value = '';
+            document.getElementById('newCorrectAns').value = '';
+            document.getElementById('newWrong1').value = '';
+            document.getElementById('newWrong2').value = '';
+            document.getElementById('newWrong3').value = '';
+
+            renderLessonTabs();
+            renderQuestionList();
+            syncLessonSelectors();
+            document.getElementById('questionCount').innerText = questions.length;
+        }
+
+        function removeQuestion(index) {
+            questions.splice(index, 1);
+            if (currentIndex >= questions.length && questions.length > 0) {
+                currentIndex = questions.length - 1;
+            }
+            renderLessonTabs();
+            renderQuestionList();
+            syncLessonSelectors();
+            document.getElementById('questionCount').innerText = questions.length;
+        }
+
+        function restoreDefaultQuestions() {
+            lessonBank = {
+                lesson7: { name: '第七課 到此「藝」遊', items: JSON.parse(JSON.stringify(lesson7Questions)) },
+                lesson8: { name: '第八課 四季的頭髮', items: JSON.parse(JSON.stringify(lesson8Questions)) },
+                lesson9: { name: '第九課 阿白觀察記', items: JSON.parse(JSON.stringify(lesson9Questions)) },
+                lesson10: { name: '第十課 老鼠嫁女兒', items: JSON.parse(JSON.stringify(lesson10Questions)) },
+                lesson11: { name: '第十一課 豆粥婆婆', items: JSON.parse(JSON.stringify(lesson11Questions)) },
+                lesson12: { name: '第十二課 戴斗笠的地藏', items: JSON.parse(JSON.stringify(lesson12Questions)) }
+            };
+            currentLessonKey = 'lesson7';
+            questions = lessonBank[currentLessonKey].items;
+            currentIndex = -1;
+            gameStarted = false;
+            renderLessonTabs();
+            renderQuestionList();
+            updateUI();
+            showAlert('已恢復為完整南一四上 7～12 課選擇題懶人包！');
+        }
+
+        function showAlert(msg) {
+            document.getElementById('alertMessage').innerText = msg;
+            document.getElementById('customAlert').classList.remove('hidden');
+        }
+
+        function closeCustomAlert() {
+            document.getElementById('customAlert').classList.add('hidden');
+        }
+
+        let isPseudoFullscreen = false;
+
+        function setPseudoFullscreen(enable) {
+            isPseudoFullscreen = enable;
+            const header = document.getElementById('topHeader');
+            const exitBtn = document.getElementById('exitPseudoFullscreenBtn');
+            if (enable) {
+                header.classList.add('hidden');
+                exitBtn.classList.remove('hidden');
+            } else {
+                header.classList.remove('hidden');
+                exitBtn.classList.add('hidden');
+            }
+        }
+
+        function toggleFullscreen() {
+            if (isPseudoFullscreen) {
+                setPseudoFullscreen(false);
+                return;
+            }
+
+            if (!document.fullscreenElement) {
+                if (document.documentElement.requestFullscreen) {
+                    document.documentElement.requestFullscreen().catch(() => {
+                        setPseudoFullscreen(true);
+                    });
+                } else {
+                    setPseudoFullscreen(true);
+                }
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen().catch(() => {
+                        setPseudoFullscreen(false);
+                    });
+                }
+            }
+        }
+    </script>
+</body>
+</html>

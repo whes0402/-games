@@ -1,0 +1,1839 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>南一四上國語 7～12 課：男女攻守鬼抓人迷宮戰</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #020617;
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col text-slate-100">
+
+    <!-- 頂部標題與控制工具列 -->
+    <header class="bg-slate-900/95 border-b border-slate-800 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 z-20">
+        <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black text-lg shadow">
+                <i class="fa-solid fa-ghost"></i>
+            </div>
+            <div>
+                <h1 class="text-sm md:text-base font-black tracking-tight text-white">南一四上國語 7～12 課：男女攻守鬼抓人迷宮戰</h1>
+                <p class="text-[11px] text-slate-400 hidden xl:block">
+                    1局60秒固定當鬼・看誰答對最多題！進正解房 <span class="text-emerald-400 font-black">+20分</span>・60秒存活 <span class="text-amber-300 font-black">+10分</span>・抓到人 <span class="text-rose-400 font-black">鬼+20 / 逃-10</span>
+                </p>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5">
+            <!-- 課次選擇 -->
+            <select id="lessonSelect" onchange="changeLesson(this.value)" class="bg-slate-800 border border-slate-700 text-white text-xs font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <option value="L7">第七課：到此「藝」遊</option>
+                <option value="L8">第八課：四季的頭髮</option>
+                <option value="L9">第九課：阿白觀察記</option>
+                <option value="L10">第十課：老鼠嫁女兒</option>
+                <option value="L11">第十一課：豆粥婆婆</option>
+                <option value="L12">第十二課：戴斗笠的地藏</option>
+                <option value="ALL">第 7～12 課大綜合</option>
+            </select>
+
+            <!-- 幽靈難度 -->
+            <select id="difficultySelect" onchange="changeDifficulty(this.value)" class="bg-slate-800 border border-slate-700 text-amber-300 text-xs font-bold rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                <option value="2">巡邏幽靈：2 隻（慢速）</option>
+                <option value="3">巡邏幽靈：3 隻（標準）</option>
+                <option value="4">巡邏幽靈：4 隻（進階）</option>
+                <option value="5" selected>巡邏幽靈：5 隻（挑戰）</option>
+            </select>
+
+            <!-- 先當鬼隊伍 -->
+            <button id="firstHunterBtn" onclick="toggleFirstHunterPreference()" class="px-2.5 py-1.5 rounded-xl bg-blue-600/30 hover:bg-blue-600/50 border border-blue-400/50 text-blue-200 text-xs font-black transition">
+                <i class="fa-solid fa-skull mr-1"></i> 先當鬼：男生組
+            </button>
+
+            <!-- 自動念題開關 -->
+            <button id="autoSpeakBtn" onclick="toggleAutoSpeak()" class="px-2.5 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-xs font-black transition">
+                <i class="fa-solid fa-volume-high mr-1"></i> 自動念題：開
+            </button>
+
+            <!-- 手動換組當鬼按鈕 -->
+            <button id="manualSwitchBtn" onclick="manualSwitchRoles()" class="hidden px-2.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow transition">
+                <i class="fa-solid fa-repeat mr-1"></i> 手動換女生組當鬼
+            </button>
+
+            <!-- 開始 / 重新開局 -->
+            <button onclick="startNewMatch()" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black shadow transition">
+                <i class="fa-solid fa-play mr-1"></i> 全新開局
+            </button>
+
+            <!-- 管理題庫 -->
+            <button onclick="openQuestionModal()" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-bold transition">
+                <i class="fa-solid fa-book-open mr-1"></i> 管理題庫
+            </button>
+
+            <!-- 全螢幕切換 -->
+            <button id="fullscreenBtn" onclick="toggleGameFullscreen()" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 border border-indigo-400/60 text-white text-xs font-black shadow transition">
+                <i class="fa-solid fa-expand mr-1"></i> 全螢幕
+            </button>
+        </div>
+    </header>
+
+    <!-- 計分、60秒碼錶與題目橫幅 -->
+    <section class="bg-slate-900/90 border-b border-slate-800 px-3 py-1.5 shrink-0 z-10">
+        <div class="grid grid-cols-12 gap-2 items-center">
+            <!-- 男生組計分卡 (1P 藍色/黃色精靈) -->
+            <div id="boysCard" class="col-span-4 md:col-span-3 bg-blue-950/60 border-2 border-blue-500/70 rounded-xl px-2.5 py-1 flex items-center justify-between transition">
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs md:text-sm font-black text-blue-300"><i class="fa-solid fa-child-reaching mr-1"></i>男生組 (1P)</span>
+                        <span id="boysRoleBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black">當鬼抓人</span>
+                    </div>
+                    <div id="boysStatsText" class="text-[11px] text-blue-200/80 font-bold">答對 0 題・抓人 0 次</div>
+                </div>
+                <div id="boysScore" class="text-xl md:text-2xl font-black text-white tabular-nums">0</div>
+            </div>
+
+            <!-- 中央 60 秒倒數計時器 -->
+            <div class="col-span-4 md:col-span-6 bg-slate-950/90 border border-slate-700 rounded-xl px-3 py-1 flex flex-col items-center justify-center">
+                <div class="flex items-center gap-3">
+                    <span id="roundIndicator" class="text-xs font-black text-amber-300">第 1 局（準備中）</span>
+                    <span class="text-slate-600">|</span>
+                    <div class="flex items-baseline gap-1">
+                        <span class="text-[11px] font-bold text-slate-400">本局剩餘</span>
+                        <span id="roundTimerText" class="text-xl md:text-2xl font-black text-amber-400 tabular-nums">60.0</span>
+                        <span class="text-xs font-bold text-slate-400">秒</span>
+                    </div>
+                </div>
+                <div id="turnStatusText" class="text-[11px] text-slate-300 font-bold truncate max-w-full">
+                    1局60秒內固定由同一隊當鬼！逃脫方進正解房得20分並繼續下一題，時間到再手動換組！
+                </div>
+            </div>
+
+            <!-- 女生組計分卡 (2P 粉紅/青色精靈) -->
+            <div id="girlsCard" class="col-span-4 md:col-span-3 bg-rose-950/40 border border-rose-500/40 rounded-xl px-2.5 py-1 flex items-center justify-between transition">
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-xs md:text-sm font-black text-rose-300"><i class="fa-solid fa-child-dress mr-1"></i>女生組 (2P)</span>
+                        <span id="girlsRoleBadge" class="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-black">逃脫進房</span>
+                    </div>
+                    <div id="girlsStatsText" class="text-[11px] text-rose-200/80 font-bold">答對 0 題・抓人 0 次</div>
+                </div>
+                <div id="girlsScore" class="text-xl md:text-2xl font-black text-white tabular-nums">0</div>
+            </div>
+        </div>
+
+        <!-- 題目解釋橫幅 -->
+        <div class="mt-1.5 bg-amber-50 border-2 border-amber-400 rounded-xl px-4 py-2 flex items-center justify-between gap-3 text-slate-900 shadow-sm">
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                <span id="lessonBadge" class="shrink-0 px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 text-xs md:text-sm font-black">第七課</span>
+                <span id="stageProgressBadge" class="shrink-0 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs md:text-sm font-black">準備就緒</span>
+                <span id="wordLengthBadge" class="hidden sm:inline-block shrink-0 px-2.5 py-1 rounded-lg bg-amber-200 text-amber-950 text-xs md:text-sm font-black">8房內有2間正解</span>
+                <div id="targetMeaningText" class="text-xl sm:text-2xl md:text-3xl lg:text-[36px] font-black text-slate-950 leading-tight tracking-wide break-words">
+                    點擊「開始對決」揭曉題目！當鬼抓到人得 20 分，逃脫進正解房也得 20 分！
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <button onclick="speakCurrentQuestion()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm md:text-base font-black shadow flex items-center gap-1.5 transition">
+                    <i class="fa-solid fa-volume-high"></i> 念題目
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- 主遊戲滿版畫布區 -->
+    <main class="flex-1 relative w-full h-full overflow-hidden bg-slate-950">
+        <div id="canvasWrapper" class="w-full h-full relative">
+            <canvas id="gameCanvas"></canvas>
+
+            <!-- 劇院滿版模式下的懸浮退出全螢幕小按鈕 -->
+            <button id="exitTheaterBtn" onclick="toggleGameFullscreen()" class="hidden fixed top-2 right-2 z-40 px-3 py-1.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-600 text-amber-300 text-xs font-black shadow-lg backdrop-blur">
+                <i class="fa-solid fa-compress mr-1"></i> 退出全螢幕
+            </button>
+
+            <!-- 中央安全區「開始對決」大按鈕 -->
+            <div id="centerStartBtnWrapper" class="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
+                <button onclick="startNewMatch()" class="pointer-events-auto px-7 py-4 rounded-3xl bg-amber-400 hover:bg-amber-300 active:scale-95 text-slate-950 text-xl md:text-2xl font-black shadow-2xl shadow-amber-500/40 border-4 border-white flex items-center gap-2.5 transition transform animate-bounce">
+                    <i class="fa-solid fa-play"></i> 開始對決（男女輪流當鬼）
+                </button>
+            </div>
+
+            <!-- 回合換邊 / 完賽結算遮罩 -->
+            <div id="roundResultOverlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 z-30">
+                <div class="bg-slate-900 border-2 border-amber-400 rounded-3xl max-w-xl w-full p-6 text-center shadow-2xl">
+                    <div id="overlayIcon" class="w-16 h-16 rounded-2xl bg-amber-400/20 text-amber-300 flex items-center justify-center text-3xl mx-auto mb-3">
+                        <i class="fa-solid fa-trophy"></i>
+                    </div>
+                    <h2 id="overlayTitle" class="text-2xl md:text-3xl font-black text-white mb-2">全課完賽總結算！</h2>
+                    <p id="overlaySubtitle" class="text-sm md:text-base text-slate-300 font-bold mb-4 leading-relaxed"></p>
+
+                    <div id="overlayStatsBox" class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4 mb-5 text-left text-sm space-y-2"></div>
+
+                    <div id="overlayActions" class="flex flex-wrap items-center justify-center gap-3"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast 訊息提示 -->
+    <div id="toastBanner" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 px-5 py-2.5 rounded-2xl bg-slate-800 text-white text-sm font-black shadow-2xl border border-white/20 z-50 transition-all"></div>
+
+    <!-- 管理題庫 Modal -->
+    <div id="questionModal" class="hidden fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
+            <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                <h3 class="text-lg font-black text-white"><i class="fa-solid fa-book-open text-amber-400 mr-2"></i>管理目前課次圈詞題庫</h3>
+                <button onclick="closeQuestionModal()" class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="p-5 overflow-y-auto space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <input id="newWordInput" type="text" placeholder="輸入圈詞（如：稻穗）" class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-bold">
+                    <input id="newMeaningInput" type="text" placeholder="輸入解釋（如：稻子結實的部分）" class="md:col-span-2 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-bold">
+                </div>
+                <button onclick="addCustomQuestion()" class="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black">
+                    <i class="fa-solid fa-plus mr-1"></i> 新增圈詞到目前課次
+                </button>
+                <div id="questionListContainer" class="space-y-2 max-h-72 overflow-y-auto pr-1"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. Web Audio 合成音效系統
+        // ==========================================
+        let audioCtx = null;
+        function ensureAudioCtx() {
+            if (!audioCtx) {
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                if (AudioContextClass) audioCtx = new AudioContextClass();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+            return audioCtx;
+        }
+
+        function playSound(type) {
+            try {
+                const ctx = ensureAudioCtx();
+                if (!ctx) return;
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                if (type === 'dot') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(520, now);
+                    osc.frequency.exponentialRampToValueAtTime(780, now + 0.06);
+                    gain.gain.setValueAtTime(0.08, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+                    osc.start(now);
+                    osc.stop(now + 0.07);
+                } else if (type === 'correct') {
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(523.25, now);
+                    osc.frequency.setValueAtTime(659.25, now + 0.09);
+                    osc.frequency.setValueAtTime(783.99, now + 0.18);
+                    gain.gain.setValueAtTime(0.18, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                } else if (type === 'catch') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(300, now);
+                    osc.frequency.setValueAtTime(450, now + 0.1);
+                    osc.frequency.setValueAtTime(600, now + 0.2);
+                    gain.gain.setValueAtTime(0.18, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                } else if (type === 'hurt') {
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(220, now);
+                    osc.frequency.exponentialRampToValueAtTime(95, now + 0.28);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+                    osc.start(now);
+                    osc.stop(now + 0.3);
+                } else if (type === 'whistle') {
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(880, now);
+                    osc.frequency.setValueAtTime(660, now + 0.15);
+                    osc.frequency.setValueAtTime(880, now + 0.3);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+                    osc.start(now);
+                    osc.stop(now + 0.5);
+                }
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 2. 國語語音朗讀系統
+        // ==========================================
+        let autoSpeakEnabled = true;
+
+        function toggleAutoSpeak() {
+            autoSpeakEnabled = !autoSpeakEnabled;
+            const btn = document.getElementById('autoSpeakBtn');
+            if (autoSpeakEnabled) {
+                btn.innerHTML = '<i class="fa-solid fa-volume-high mr-1"></i> 自動念題：開';
+                btn.className = 'px-2.5 py-1.5 rounded-xl bg-emerald-600/30 hover:bg-emerald-600/50 border border-emerald-400/50 text-emerald-200 text-xs font-black transition';
+                speakCurrentQuestion();
+            } else {
+                btn.innerHTML = '<i class="fa-solid fa-volume-xmark mr-1"></i> 自動念題：關';
+                btn.className = 'px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-xs font-black transition';
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            }
+        }
+
+        function speakCurrentQuestion() {
+            try {
+                if (!('speechSynthesis' in window)) return;
+                window.speechSynthesis.cancel();
+                const targetItem = matchQuestions[currentQuestionIdx];
+                if (!targetItem) return;
+                const utter = new SpeechSynthesisUtterance(`第 ${currentQuestionIdx + 1} 題，${targetItem.meaning}`);
+                utter.lang = 'zh-TW';
+                utter.rate = 0.95;
+                window.speechSynthesis.speak(utter);
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 3. 南一四上國語第 7～12 課圈詞題庫
+        // ==========================================
+        const lessonBank = {
+            L7: {
+                name: '第七課：到此「藝」遊',
+                items: [
+                    { word: '目不轉睛', meaning: '眼珠一動也不動地盯著看，形容非常專注' },
+                    { word: '流連忘返', meaning: '留戀美好的景物或事物而捨不得離開' },
+                    { word: '興高采烈', meaning: '形容興致高昂、情緒熱烈的樣子' },
+                    { word: '連聲叫好', meaning: '接連發出讚美、喝采的聲音' },
+                    { word: '滿心喜悅', meaning: '心裡充滿歡喜與快樂' },
+                    { word: '戶外教育', meaning: '走出教室到校外進行體驗與學習的活動' },
+                    { word: '陶器', meaning: '以黏土或陶土燒製成的器物' },
+                    { word: '光芒', meaning: '向四面八方放射出來的光線' },
+                    { word: '展示', meaning: '擺出來給人觀看欣賞' },
+                    { word: '作品', meaning: '在文學或藝術方面創作出的成果' },
+                    { word: '巧妙', meaning: '靈巧高妙，超出尋常' },
+                    { word: '獨特', meaning: '獨一無二、與眾不同' },
+                    { word: '贊嘆', meaning: '稱讚並感嘆事物的美好' },
+                    { word: '造型', meaning: '物體呈現出來的外在形狀與樣子' },
+                    { word: '材料', meaning: '用來製造器物或進行創作的原料' },
+                    { word: '創意', meaning: '創新、獨特的想法與構思' },
+                    { word: '栩栩如生', meaning: '形容藝術作品描繪得非常逼真，好像活的一樣' },
+                    { word: '精巧', meaning: '精緻巧妙、做工細膩' },
+                    { word: '欣賞', meaning: '以喜愛的心情去觀看、感受美好的事物' },
+                    { word: '收穫', meaning: '比喻學習或體驗後所得到的成果與心得' }
+                ]
+            },
+            L8: {
+                name: '第八課：四季的頭髮',
+                items: [
+                    { word: '西北雨', meaning: '臺灣夏季午後常見的雷陣雨，來得又急又快' },
+                    { word: '眼眶', meaning: '眼睛周圍的邊緣' },
+                    { word: '響聲陣陣', meaning: '聲音接連不斷地傳來' },
+                    { word: '遮住', meaning: '掩蔽、擋住視線或光線' },
+                    { word: '仙境', meaning: '傳說中神仙居住的地方，形容風景極為美妙' },
+                    { word: '微風', meaning: '輕微和緩吹拂的風' },
+                    { word: '披下來', meaning: '像披風或長髮一樣從上垂掛覆蓋下來' },
+                    { word: '打扮', meaning: '裝飾、整理容貌或衣著' },
+                    { word: '嫩綠', meaning: '像剛長出來的草木那樣淺而鮮明的綠色' },
+                    { word: '髮梢', meaning: '頭髮的末端' },
+                    { word: '濃密', meaning: '稠密、厚實而不稀疏' },
+                    { word: '閃耀', meaning: '光彩耀眼、閃閃發亮' },
+                    { word: '枯黃', meaning: '草木乾枯而呈現黃色' },
+                    { word: '飄落', meaning: '在空中隨風輕輕地飛舞落下' },
+                    { word: '銀白', meaning: '像銀子一樣潔白發亮的顏色' },
+                    { word: '寒風', meaning: '冬天寒冷刺骨的風' },
+                    { word: '梳理', meaning: '用梳子整理頭髮，也比喻整理使有條理' },
+                    { word: '季節', meaning: '一年中按氣候變化劃分的春、夏、秋、冬四個時期' },
+                    { word: '變換', meaning: '改變、替換成不同的樣子' },
+                    { word: '清爽', meaning: '清潔涼爽，讓人感到舒適' }
+                ]
+            },
+            L9: {
+                name: '第九課：阿白觀察記',
+                items: [
+                    { word: '振動', meaning: '物體快速而反覆地抖動' },
+                    { word: '求偶', meaning: '動物為了吸引異性成為伴侶所做的表現' },
+                    { word: '碎步', meaning: '小而快速的步伐' },
+                    { word: '急促', meaning: '速度很快、時間緊迫或呼吸短促' },
+                    { word: '舞者', meaning: '正在跳舞或以舞蹈為專長的人' },
+                    { word: '黃褐色', meaning: '帶有黃色調的淺咖啡色' },
+                    { word: '不告而別', meaning: '沒有向人道別就悄悄離開' },
+                    { word: '雷池', meaning: '比喻既有的界限或範圍，不敢隨意超越' },
+                    { word: '觀察', meaning: '仔細察看事物的現象與變化' },
+                    { word: '紀錄', meaning: '把所見所聞寫下來保存，或指寫下來的文字' },
+                    { word: '姿態', meaning: '身體呈現的樣子與神態' },
+                    { word: '謹慎', meaning: '小心慎重、不敢大意' },
+                    { word: '警惕', meaning: '保持警覺、戒備，以免發生危險' },
+                    { word: '領域', meaning: '動物占有並守護的活動範圍，或指學術範圍' },
+                    { word: '好奇', meaning: '對自己不了解的事物感到新奇而想探究' },
+                    { word: '發現', meaning: '經過探索或觀察，找到原本不知道的事物' },
+                    { word: '靠近', meaning: '彼此之間的距離越來越接近' },
+                    { word: '靜悄悄', meaning: '形容非常安靜、一點聲音也沒有' },
+                    { word: '羽翼', meaning: '鳥類的翅膀與羽毛' },
+                    { word: '習慣', meaning: '長時期養成而自然形成的行為方式' }
+                ]
+            },
+            L10: {
+                name: '第十課：老鼠嫁女兒',
+                items: [
+                    { word: '女婿', meaning: '女兒的丈夫' },
+                    { word: '招親', meaning: '為女兒公開挑選合適的結婚對象' },
+                    { word: '新娘', meaning: '正在舉行婚禮或剛結婚的女子' },
+                    { word: '敲鑼打鼓', meaning: '敲擊鑼和鼓，形容熱鬧喜慶的場面' },
+                    { word: '威風', meaning: '使人敬畏的氣勢與派頭' },
+                    { word: '遮擋', meaning: '阻攔、掩蔽' },
+                    { word: '天敵', meaning: '自然界中專門捕食某種動物的敵害' },
+                    { word: '鬧場', meaning: '在活動或聚會中故意搗亂、破壞秩序' },
+                    { word: '婚禮', meaning: '舉行結婚的儀式與典禮' },
+                    { word: '隊伍', meaning: '有組織、排成行列的人群' },
+                    { word: '吹吹打打', meaning: '吹奏樂器並敲打鑼鼓，形容迎親或慶祝的熱鬧氣氛' },
+                    { word: '風光', meaning: '體面、光彩，也指美麗的景色' },
+                    { word: '對象', meaning: '行動或思考所針對的人或事物，也指戀愛結婚的目標' },
+                    { word: '驕傲', meaning: '自以為了不起而看不起別人，或指感到光榮自豪' },
+                    { word: '烏雲', meaning: '天空裡黑壓壓、即將帶來風雨的雲層' },
+                    { word: '本領', meaning: '能力、技能與本事' },
+                    { word: '謙虛', meaning: '虛心不自滿，肯接受別人的意見' },
+                    { word: '熱鬧', meaning: '景象繁盛活躍、充滿歡樂氣氛' },
+                    { word: '得意', meaning: '稱心如意、感到非常滿意' },
+                    { word: '商量', meaning: '彼此交換意見、共同討論決定' }
+                ]
+            },
+            L11: {
+                name: '第十一課：豆粥婆婆',
+                items: [
+                    { word: '齒頰留香', meaning: '形容食物味道極為鮮美，吃完後令人回味無窮' },
+                    { word: '陰森森', meaning: '形容光線昏暗、氣氛陰沉可怕的樣子' },
+                    { word: '面無血色', meaning: '因為受到驚嚇或生病而臉色發白的樣子' },
+                    { word: '苦苦哀求', meaning: '一次又一次悲傷痛苦地請求別人答應' },
+                    { word: '飛砂走石', meaning: '形容風力極為猛烈，連沙土和石塊都被吹動起來' },
+                    { word: '草蓆', meaning: '用乾草編織而成的墊子' },
+                    { word: '冬至', meaning: '二十四節氣之一，在國曆十二月二十一日或二十二日左右' },
+                    { word: '蠻橫', meaning: '態度粗暴不講道理' },
+                    { word: '可憐', meaning: '處境悲慘，值得同情' },
+                    { word: '欺負', meaning: '用粗暴或無理的方式壓迫、捉弄弱小' },
+                    { word: '團結', meaning: '大家心意一致、緊密結合在一起' },
+                    { word: '合作', meaning: '共同出力完成同一件事' },
+                    { word: '計策', meaning: '為達成目的而想出來的辦法與謀略' },
+                    { word: '躲藏', meaning: '把身體隱蔽起來，不讓人發現' },
+                    { word: '教訓', meaning: '從錯誤或失敗中取得的經驗，或指嚴厲地告誡懲罰' },
+                    { word: '感激不盡', meaning: '內心充滿無限的感謝' },
+                    { word: '熬煮', meaning: '用小火長時間慢慢地煮熟食物' },
+                    { word: '香噴噴', meaning: '形容香氣濃厚、非常誘人的樣子' },
+                    { word: '慌張', meaning: '心裡不沉著、舉止急迫混亂' },
+                    { word: '報答', meaning: '用行動來回報別人對自己的恩惠' }
+                ]
+            },
+            L12: {
+                name: '第十二課：戴斗笠的地藏',
+                items: [
+                    { word: '貧苦', meaning: '生活貧窮困苦' },
+                    { word: '夫妻', meaning: '結了婚的男女雙方' },
+                    { word: '白茫茫', meaning: '形容一片白色、模糊不清的樣子，常用來形容大雪或大霧' },
+                    { word: '沿街叫賣', meaning: '順著街道一邊走一邊大聲喊著賣東西' },
+                    { word: '斗笠', meaning: '用竹篾和竹葉編成的寬邊帽子，用來遮陽擋雨' },
+                    { word: '年糕', meaning: '過年時用糯米製成的傳統糕點' },
+                    { word: '不辭辛勞', meaning: '不畏懼辛苦與勞累' },
+                    { word: '感激', meaning: '因為受到別人的幫助或好意而心懷感謝' },
+                    { word: '善良', meaning: '心地純潔仁慈、沒有惡意' },
+                    { word: '誠實', meaning: '言行真誠不虛偽、不說謊欺騙人' },
+                    { word: '寒冬', meaning: '寒冷的冬天' },
+                    { word: '大雪紛飛', meaning: '大雪在空中紛紛揚揚飄落的樣子' },
+                    { word: '哆嗦', meaning: '因為寒冷或害怕而身體不停地發抖' },
+                    { word: '親切', meaning: '態度和藹可親、讓人感到溫暖貼近' },
+                    { word: '除夕', meaning: '農曆一年的最後一天晚上' },
+                    { word: '豐盛', meaning: '食物或物品非常豐富盛大' },
+                    { word: '驚喜', meaning: '又驚訝又歡喜' },
+                    { word: '慈悲', meaning: '仁愛憐憫、願意幫助他人脫離苦難的心腸' },
+                    { word: '溫暖', meaning: '暖和，也比喻親切關懷讓人心裡感到溫馨' },
+                    { word: '好心有好報', meaning: '存好心、做好事的人，最終一定會得到美好的回報' }
+                ]
+            }
+        };
+
+        // ==========================================
+        // 4. 迷宮地圖與遊戲狀態變數 (21 x 13)
+        // ==========================================
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const COLS = 21;
+        const ROWS = 13;
+        let tileW = 48;
+        let tileH = 44;
+
+        // 0: 走道豆子, 1: 牆壁, 2: 中央當鬼起點安全區, 3: 答案房間(2x2)
+        const BASE_MAZE = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,3,3,0,0,0,3,3,0,0,1,0,0,3,3,0,0,0,3,3,1],
+            [1,3,3,0,1,0,3,3,0,1,1,1,0,3,3,0,1,0,3,3,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,1,0,1,0,1,0,1,0,1,1,0,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,2,2,2,0,0,0,0,0,0,0,0,1],
+            [1,0,1,0,1,1,0,1,0,2,2,2,0,1,0,1,1,0,1,0,1],
+            [1,0,0,0,0,0,0,0,0,2,2,2,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,0,1,1,0,1,0,1,0,1,0,1,1,0,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,3,3,0,1,0,3,3,0,1,1,1,0,3,3,0,1,0,3,3,1],
+            [1,3,3,0,0,0,3,3,0,0,1,0,0,3,3,0,0,0,3,3,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        const ROOM_SLOTS = [
+            { id: 'R1', col: 1, row: 1 },
+            { id: 'R2', col: 6, row: 1 },
+            { id: 'R3', col: 13, row: 1 },
+            { id: 'R4', col: 18, row: 1 },
+            { id: 'R5', col: 1, row: 10 },
+            { id: 'R6', col: 6, row: 10 },
+            { id: 'R7', col: 13, row: 10 },
+            { id: 'R8', col: 18, row: 10 }
+        ];
+
+        // 逃脫小精靈的隨機安全出生點（避開中央鬼屋與房間）
+        const RUNNER_SPAWN_CANDIDATES = [
+            { x: 3.5, y: 1.5 },
+            { x: 17.5, y: 1.5 },
+            { x: 3.5, y: 11.5 },
+            { x: 17.5, y: 11.5 },
+            { x: 1.5, y: 3.5 },
+            { x: 19.5, y: 3.5 },
+            { x: 1.5, y: 9.5 },
+            { x: 19.5, y: 9.5 },
+            { x: 8.5, y: 1.5 },
+            { x: 12.5, y: 1.5 },
+            { x: 8.5, y: 11.5 },
+            { x: 12.5, y: 11.5 }
+        ];
+
+        let mazeGrid = [];
+        let dotRespawnTimers = [];
+        let roomAnswers = [];
+
+        let currentLessonKey = 'L7';
+        let difficulty = '5';
+        let firstHunterPreference = 'boys'; // 'boys' | 'girls'
+        let hunterTeam = 'boys';            // 目前當鬼（獵人）的隊伍
+        let gameState = 'idle';             // 'idle' | 'playing' | 'paused' | 'finished'
+        let isTheaterFullscreen = false;
+        let roundNumber = 1;                // 第幾局 (第1局 / 第2局...)
+        let roundAnsweredCount = 0;         // 本局60秒內逃脫方答對題數
+
+        let matchQuestions = [];            // 題庫洗牌清單
+        let currentQuestionIdx = 0;         // 目前題號索引
+        let teamScores = { boys: 0, girls: 0 };
+        let teamStats = {
+            boys: { catches: 0, rooms: 0, survivals: 0 },
+            girls: { catches: 0, rooms: 0, survivals: 0 }
+        };
+        let roundRemaining = 60.0;
+
+        let players = []; // 固定 [0]: 男生組(boys), [1]: 女生組(girls)
+        let ghosts = [];
+        let lastFrameTime = 0;
+
+        // ==========================================
+        // 5. 遊戲初始化、題目分配與攻守輪流控制
+        // ==========================================
+        function getActiveLessonItems() {
+            if (currentLessonKey === 'ALL') {
+                return Object.values(lessonBank).flatMap(l => l.items);
+            }
+            return lessonBank[currentLessonKey].items;
+        }
+
+        function shuffleArray(arr) {
+            const copy = [...arr];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function resetMazeDots() {
+            mazeGrid = BASE_MAZE.map(row => [...row]);
+            dotRespawnTimers = [];
+        }
+
+        function pickRandomRunnerSpawn() {
+            const validSpots = RUNNER_SPAWN_CANDIDATES.filter(pt => {
+                const nearGhost = ghosts.some(g => Math.hypot(g.x - pt.x, g.y - pt.y) < 3.0);
+                return !nearGhost;
+            });
+            const pool = validSpots.length > 0 ? validSpots : RUNNER_SPAWN_CANDIDATES;
+            return pool[Math.floor(Math.random() * pool.length)];
+        }
+
+        function spawnPlayersForRoles() {
+            const runnerSpawn = pickRandomRunnerSpawn();
+            const isBoysHunter = (hunterTeam === 'boys');
+
+            players = [
+                {
+                    id: 0,
+                    team: 'boys',
+                    name: '男生組',
+                    role: isBoysHunter ? 'hunter' : 'runner',
+                    color: '#38bdf8',
+                    x: isBoysHunter ? 10.5 : runnerSpawn.x,
+                    y: isBoysHunter ? 7.5 : runnerSpawn.y,
+                    dir: { x: 0, y: 0 },
+                    nextDir: { x: 0, y: 0 },
+                    speed: isBoysHunter ? 1.52 : 1.58,
+                    invuln: isBoysHunter ? 0 : 1.2,
+                    spawnGlow: isBoysHunter ? 0 : 5.0,
+                    mouthPhase: 0
+                },
+                {
+                    id: 1,
+                    team: 'girls',
+                    name: '女生組',
+                    role: !isBoysHunter ? 'hunter' : 'runner',
+                    color: '#fb7185',
+                    x: !isBoysHunter ? 10.5 : runnerSpawn.x,
+                    y: !isBoysHunter ? 7.5 : runnerSpawn.y,
+                    dir: { x: 0, y: 0 },
+                    nextDir: { x: 0, y: 0 },
+                    speed: !isBoysHunter ? 1.52 : 1.58,
+                    invuln: !isBoysHunter ? 0 : 1.2,
+                    spawnGlow: !isBoysHunter ? 0 : 5.0,
+                    mouthPhase: Math.PI * 0.5
+                }
+            ];
+        }
+
+        function spawnGhosts() {
+            const count = parseInt(difficulty, 10) || 5;
+            const speedMap = { 2: 1.0, 3: 1.18, 4: 1.32, 5: 1.45 };
+            const speed = speedMap[count] || 1.45;
+            const spawns = [
+                { x: 4.5, y: 3.5, color: '#f43f5e', dir: { x: 1, y: 0 } },
+                { x: 16.5, y: 3.5, color: '#ec4899', dir: { x: -1, y: 0 } },
+                { x: 4.5, y: 9.5, color: '#a855f7', dir: { x: 1, y: 0 } },
+                { x: 16.5, y: 9.5, color: '#fb923c', dir: { x: -1, y: 0 } },
+                { x: 10.5, y: 3.5, color: '#10b981', dir: { x: 1, y: 0 } }
+            ];
+            ghosts = spawns.slice(0, count).map((s, idx) => ({
+                id: idx,
+                x: s.x,
+                y: s.y,
+                color: s.color,
+                dir: { ...s.dir },
+                speed: speed,
+                lastTileKey: ''
+            }));
+        }
+
+        function loadQuestionAtCurrentIndex() {
+            // 若題庫題目全部出完，自動重新洗牌循環，讓 60 秒內可以持續答題不中斷
+            if (currentQuestionIdx >= matchQuestions.length) {
+                matchQuestions = shuffleArray(getActiveLessonItems());
+                currentQuestionIdx = 0;
+            }
+
+            const totalQ = matchQuestions.length;
+            const targetItem = matchQuestions[currentQuestionIdx];
+            const allItems = getActiveLessonItems();
+            const distractors = shuffleArray(allItems.filter(it => it.word !== targetItem.word)).slice(0, 3);
+
+            // 每題固定 2 間正確答案房 + 6 間干擾房（3 個干擾詞各出現 2 次）
+            const pairPool = shuffleArray([
+                { word: targetItem.word, isCorrect: true },
+                { word: targetItem.word, isCorrect: true },
+                ...distractors.flatMap(d => [
+                    { word: d.word, isCorrect: false },
+                    { word: d.word, isCorrect: false }
+                ])
+            ]);
+
+            roomAnswers = ROOM_SLOTS.map((slot, idx) => ({
+                ...slot,
+                word: pairPool[idx].word,
+                isCorrect: pairPool[idx].isCorrect,
+                wrongFlash: 0,
+                correctFlash: 0
+            }));
+
+            resetMazeDots();
+            spawnPlayersForRoles();
+
+            const lessonLabel = currentLessonKey === 'ALL' ? '第 7～12 課綜合' : lessonBank[currentLessonKey].name;
+            document.getElementById('lessonBadge').textContent = lessonLabel;
+            document.getElementById('stageProgressBadge').textContent = `本局已對 ${roundAnsweredCount} 題`;
+            document.getElementById('wordLengthBadge').textContent = '8房內有2間正解';
+            document.getElementById('targetMeaningText').textContent = targetItem.meaning;
+
+            if (autoSpeakEnabled && gameState === 'playing') {
+                speakCurrentQuestion();
+            }
+            return true;
+        }
+
+        function advanceToNextQuestionSameHunter(toastPrefix) {
+            // 同一局 60 秒內不換鬼，直接換下一題並重置雙方出生位置
+            currentQuestionIdx++;
+            activePointers.clear();
+
+            loadQuestionAtCurrentIndex();
+            updateScoreboardUI();
+            showToast(toastPrefix);
+        }
+
+        function startNewMatch() {
+            ensureAudioCtx();
+            matchQuestions = shuffleArray(getActiveLessonItems());
+            currentQuestionIdx = 0;
+            roundNumber = 1;
+            roundAnsweredCount = 0;
+            teamScores = { boys: 0, girls: 0 };
+            teamStats = {
+                boys: { catches: 0, rooms: 0, survivals: 0 },
+                girls: { catches: 0, rooms: 0, survivals: 0 }
+            };
+
+            hunterTeam = firstHunterPreference;
+            roundRemaining = 60.0;
+            gameState = 'playing';
+            activePointers.clear();
+
+            document.getElementById('roundResultOverlay').classList.add('hidden');
+            document.getElementById('centerStartBtnWrapper').classList.add('hidden');
+
+            spawnGhosts();
+            loadQuestionAtCurrentIndex();
+            updateScoreboardUI();
+
+            const hunterName = hunterTeam === 'boys' ? '男生組' : '女生組';
+            const runnerName = hunterTeam === 'boys' ? '女生組' : '男生組';
+            showToast(`第 1 局開始（60秒）！全程由${hunterName}當鬼，看${runnerName}能答對幾題！`);
+        }
+
+        function startNextRoundWithHunter(nextHunterTeam) {
+            hunterTeam = nextHunterTeam;
+            roundNumber += 1;
+            roundAnsweredCount = 0;
+            roundRemaining = 60.0;
+            gameState = 'playing';
+            activePointers.clear();
+
+            document.getElementById('roundResultOverlay').classList.add('hidden');
+            currentQuestionIdx++;
+            spawnGhosts();
+            loadQuestionAtCurrentIndex();
+            updateScoreboardUI();
+
+            const hunterName = hunterTeam === 'boys' ? '男生組' : '女生組';
+            const runnerName = hunterTeam === 'boys' ? '女生組' : '男生組';
+            showToast(`第 ${roundNumber} 局開始（60秒）！換${hunterName}當鬼，${runnerName}逃脫答題！`);
+        }
+
+        function manualSwitchRoles() {
+            if (gameState !== 'playing') return;
+            const nextHunter = (hunterTeam === 'boys') ? 'girls' : 'boys';
+            startNextRoundWithHunter(nextHunter);
+        }
+
+        function handleQuestionTimeUp() {
+            gameState = 'paused';
+            activePointers.clear();
+            playSound('whistle');
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+            const hunterName = hunterTeam === 'boys' ? '男生組' : '女生組';
+            const runnerTeam = hunterTeam === 'boys' ? 'girls' : 'boys';
+            const runnerName = runnerTeam === 'boys' ? '男生組' : '女生組';
+
+            // 60 秒時間到未被抓到，逃脫方得 10 分生存獎勵
+            teamScores[runnerTeam] += 10;
+            teamStats[runnerTeam].survivals += 1;
+            updateScoreboardUI();
+
+            const overlay = document.getElementById('roundResultOverlay');
+            document.getElementById('overlayIcon').innerHTML = '<i class="fa-solid fa-stopwatch"></i>';
+            document.getElementById('overlayTitle').textContent = `第 ${roundNumber} 局 60 秒時間到！`;
+            document.getElementById('overlaySubtitle').textContent = `本局由「${hunterName}」當鬼，「${runnerName}」共答對 ${roundAnsweredCount} 題，並獲得生存獎勵 +10 分！`;
+            document.getElementById('overlayStatsBox').innerHTML = `
+                <div class="bg-blue-950/60 border border-blue-500/40 rounded-xl p-3 space-y-1">
+                    <div class="flex justify-between font-black text-blue-300 text-lg">
+                        <span><i class="fa-solid fa-child-reaching mr-1"></i>男生組目前總分：</span>
+                        <span>${teamScores.boys} 分</span>
+                    </div>
+                    <div class="text-xs text-blue-200/90 flex justify-between pt-1">
+                        <span>逃脫答對：${teamStats.boys.rooms} 題</span>
+                        <span>當鬼抓人：${teamStats.boys.catches} 次</span>
+                        <span>60秒存活：${teamStats.boys.survivals} 次</span>
+                    </div>
+                </div>
+                <div class="bg-rose-950/60 border border-rose-500/40 rounded-xl p-3 space-y-1">
+                    <div class="flex justify-between font-black text-rose-300 text-lg">
+                        <span><i class="fa-solid fa-child-dress mr-1"></i>女生組目前總分：</span>
+                        <span>${teamScores.girls} 分</span>
+                    </div>
+                    <div class="text-xs text-rose-200/90 flex justify-between pt-1">
+                        <span>逃脫答對：${teamStats.girls.rooms} 題</span>
+                        <span>當鬼抓人：${teamStats.girls.catches} 次</span>
+                        <span>60秒存活：${teamStats.girls.survivals} 次</span>
+                    </div>
+                </div>
+            `;
+            document.getElementById('overlayActions').innerHTML = `
+                <button onclick="startNextRoundWithHunter('${runnerTeam}')" class="px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-base font-black shadow-lg">
+                    <i class="fa-solid fa-repeat mr-1"></i> 換「${runnerName}」當鬼（開始第 ${roundNumber + 1} 局）
+                </button>
+                <button onclick="startNewMatch()" class="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-black border border-slate-600">
+                    <i class="fa-solid fa-rotate-right mr-1"></i> 分數歸零重新開始
+                </button>
+            `;
+            overlay.classList.remove('hidden');
+        }
+
+        function updateScoreboardUI() {
+            document.getElementById('boysScore').textContent = teamScores.boys;
+            document.getElementById('girlsScore').textContent = teamScores.girls;
+            document.getElementById('boysStatsText').textContent = `答對 ${teamStats.boys.rooms} 題・抓人 ${teamStats.boys.catches} 次`;
+            document.getElementById('girlsStatsText').textContent = `答對 ${teamStats.girls.rooms} 題・抓人 ${teamStats.girls.catches} 次`;
+            document.getElementById('roundTimerText').textContent = Math.max(0, roundRemaining).toFixed(1);
+
+            const isBoysHunter = (hunterTeam === 'boys');
+            const boysCard = document.getElementById('boysCard');
+            const girlsCard = document.getElementById('girlsCard');
+            const boysBadge = document.getElementById('boysRoleBadge');
+            const girlsBadge = document.getElementById('girlsRoleBadge');
+            const manualBtn = document.getElementById('manualSwitchBtn');
+
+            if (isBoysHunter) {
+                boysCard.className = 'col-span-4 md:col-span-3 bg-rose-950/75 border-2 border-rose-500 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-rose-500/20 transition';
+                boysBadge.textContent = '當鬼抓人';
+                boysBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black';
+
+                girlsCard.className = 'col-span-4 md:col-span-3 bg-emerald-950/70 border-2 border-emerald-400 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-emerald-500/20 transition';
+                girlsBadge.textContent = '逃脫進房';
+                girlsBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-black';
+                manualBtn.innerHTML = '<i class="fa-solid fa-repeat mr-1"></i> 手動換女生組當鬼';
+            } else {
+                girlsCard.className = 'col-span-4 md:col-span-3 bg-rose-950/75 border-2 border-rose-500 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-rose-500/20 transition';
+                girlsBadge.textContent = '當鬼抓人';
+                girlsBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black';
+
+                boysCard.className = 'col-span-4 md:col-span-3 bg-emerald-950/70 border-2 border-emerald-400 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-emerald-500/20 transition';
+                boysBadge.textContent = '逃脫進房';
+                boysBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-black';
+                manualBtn.innerHTML = '<i class="fa-solid fa-repeat mr-1"></i> 手動換男生組當鬼';
+            }
+
+            if (gameState === 'playing') {
+                manualBtn.classList.remove('hidden');
+                const hunterLabel = isBoysHunter ? '男生組當鬼' : '女生組當鬼';
+                document.getElementById('roundIndicator').textContent = `第 ${roundNumber} 局（${hunterLabel}・已對 ${roundAnsweredCount} 題）`;
+            } else {
+                manualBtn.classList.add('hidden');
+                document.getElementById('roundIndicator').textContent = gameState === 'idle' ? '準備開戰（每局 60 秒）' : `第 ${roundNumber} 局結束`;
+            }
+        }
+
+        function startNewMatch() {
+            ensureAudioCtx();
+            matchQuestions = shuffleArray(getActiveLessonItems());
+            currentQuestionIdx = 0;
+            teamScores = { boys: 0, girls: 0 };
+            teamStats = {
+                boys: { catches: 0, rooms: 0, survivals: 0 },
+                girls: { catches: 0, rooms: 0, survivals: 0 }
+            };
+
+            hunterTeam = firstHunterPreference;
+            roundRemaining = 60.0;
+            gameState = 'playing';
+            activePointers.clear();
+
+            document.getElementById('roundResultOverlay').classList.add('hidden');
+            document.getElementById('centerStartBtnWrapper').classList.add('hidden');
+
+            spawnGhosts();
+            loadQuestionAtCurrentIndex();
+            updateScoreboardUI();
+
+            const hunterName = hunterTeam === 'boys' ? '男生組' : '女生組';
+            const runnerName = hunterTeam === 'boys' ? '女生組' : '男生組';
+            showToast(`全課 ${matchQuestions.length} 題開戰！第 1 題由${hunterName}當鬼，${runnerName}逃脫！`);
+        }
+
+        function manualSwitchRoles() {
+            if (gameState !== 'playing' && gameState !== 'paused') return;
+            const nextHunter = (hunterTeam === 'boys') ? 'girls' : 'boys';
+            startNextRoundWithHunter(nextHunter);
+        }
+
+        function handleQuestionTimeUp() {
+            gameState = 'paused';
+            activePointers.clear();
+            playSound('whistle');
+            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+
+            const hunterName = hunterTeam === 'boys' ? '男生組' : '女生組';
+            const runnerTeam = hunterTeam === 'boys' ? 'girls' : 'boys';
+            const runnerName = runnerTeam === 'boys' ? '男生組' : '女生組';
+
+            // 60 秒時間到未被抓到，逃脫方得 10 分生存獎勵
+            teamScores[runnerTeam] += 10;
+            teamStats[runnerTeam].survivals += 1;
+            updateScoreboardUI();
+
+            const overlay = document.getElementById('roundResultOverlay');
+            document.getElementById('overlayIcon').innerHTML = '<i class="fa-solid fa-stopwatch"></i>';
+            document.getElementById('overlayTitle').textContent = `第 ${roundNumber} 局 60 秒時間到！`;
+            document.getElementById('overlaySubtitle').textContent = `本局由「${hunterName}」當鬼，「${runnerName}」共答對 ${roundAnsweredCount} 題，並獲得生存獎勵 +10 分！`;
+            document.getElementById('overlayStatsBox').innerHTML = `
+                <div class="bg-blue-950/60 border border-blue-500/40 rounded-xl p-3 space-y-1">
+                    <div class="flex justify-between font-black text-blue-300 text-lg">
+                        <span><i class="fa-solid fa-child-reaching mr-1"></i>男生組目前總分：</span>
+                        <span>${teamScores.boys} 分</span>
+                    </div>
+                    <div class="text-xs text-blue-200/90 flex justify-between pt-1">
+                        <span>逃脫答對：${teamStats.boys.rooms} 題</span>
+                        <span>當鬼抓人：${teamStats.boys.catches} 次</span>
+                        <span>60秒存活：${teamStats.boys.survivals} 次</span>
+                    </div>
+                </div>
+                <div class="bg-rose-950/60 border border-rose-500/40 rounded-xl p-3 space-y-1">
+                    <div class="flex justify-between font-black text-rose-300 text-lg">
+                        <span><i class="fa-solid fa-child-dress mr-1"></i>女生組目前總分：</span>
+                        <span>${teamScores.girls} 分</span>
+                    </div>
+                    <div class="text-xs text-rose-200/90 flex justify-between pt-1">
+                        <span>逃脫答對：${teamStats.girls.rooms} 題</span>
+                        <span>當鬼抓人：${teamStats.girls.catches} 次</span>
+                        <span>60秒存活：${teamStats.girls.survivals} 次</span>
+                    </div>
+                </div>
+            `;
+            document.getElementById('overlayActions').innerHTML = `
+                <button onclick="startNextRoundWithHunter('${runnerTeam}')" class="px-6 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-base font-black shadow-lg">
+                    <i class="fa-solid fa-repeat mr-1"></i> 換「${runnerName}」當鬼（開始第 ${roundNumber + 1} 局）
+                </button>
+                <button onclick="startNewMatch()" class="px-4 py-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-black border border-slate-600">
+                    <i class="fa-solid fa-rotate-right mr-1"></i> 分數歸零重新開始
+                </button>
+            `;
+            overlay.classList.remove('hidden');
+        }
+
+        function updateScoreboardUI() {
+            document.getElementById('boysScore').textContent = teamScores.boys;
+            document.getElementById('girlsScore').textContent = teamScores.girls;
+            document.getElementById('boysStatsText').textContent = `答對 ${teamStats.boys.rooms} 題・抓人 ${teamStats.boys.catches} 次`;
+            document.getElementById('girlsStatsText').textContent = `答對 ${teamStats.girls.rooms} 題・抓人 ${teamStats.girls.catches} 次`;
+            document.getElementById('roundTimerText').textContent = Math.max(0, roundRemaining).toFixed(1);
+
+            const isBoysHunter = (hunterTeam === 'boys');
+            const boysCard = document.getElementById('boysCard');
+            const girlsCard = document.getElementById('girlsCard');
+            const boysBadge = document.getElementById('boysRoleBadge');
+            const girlsBadge = document.getElementById('girlsRoleBadge');
+            const manualBtn = document.getElementById('manualSwitchBtn');
+
+            if (isBoysHunter) {
+                boysCard.className = 'col-span-4 md:col-span-3 bg-rose-950/75 border-2 border-rose-500 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-rose-500/20 transition';
+                boysBadge.textContent = '當鬼抓人';
+                boysBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black';
+
+                girlsCard.className = 'col-span-4 md:col-span-3 bg-emerald-950/70 border-2 border-emerald-400 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-emerald-500/20 transition';
+                girlsBadge.textContent = '逃脫進房';
+                girlsBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-black';
+                manualBtn.innerHTML = '<i class="fa-solid fa-repeat mr-1"></i> 手動換女生組當鬼';
+            } else {
+                girlsCard.className = 'col-span-4 md:col-span-3 bg-rose-950/75 border-2 border-rose-500 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-rose-500/20 transition';
+                girlsBadge.textContent = '當鬼抓人';
+                girlsBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-rose-600 text-white font-black';
+
+                boysCard.className = 'col-span-4 md:col-span-3 bg-emerald-950/70 border-2 border-emerald-400 rounded-xl px-2.5 py-1 flex items-center justify-between shadow-lg shadow-emerald-500/20 transition';
+                boysBadge.textContent = '逃脫進房';
+                boysBadge.className = 'text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-black';
+                manualBtn.innerHTML = '<i class="fa-solid fa-repeat mr-1"></i> 手動換男生組當鬼';
+            }
+
+            if (gameState === 'playing' || gameState === 'paused') {
+                manualBtn.classList.remove('hidden');
+            } else {
+                manualBtn.classList.add('hidden');
+            }
+
+            if (gameState === 'playing') {
+                const hunterLabel = isBoysHunter ? '男生組當鬼' : '女生組當鬼';
+                document.getElementById('roundIndicator').textContent = `第 ${roundNumber} 局（${hunterLabel}・已對 ${roundAnsweredCount} 題）`;
+            } else {
+                document.getElementById('roundIndicator').textContent = gameState === 'idle' ? '準備開戰（每局 60 秒）' : `第 ${roundNumber} 局結束`;
+            }
+        }
+
+        function changeLesson(val) {
+            currentLessonKey = val;
+            gameState = 'idle';
+            roomAnswers = [];
+            hunterTeam = firstHunterPreference;
+            roundRemaining = 60.0;
+            resetMazeDots();
+            spawnGhosts();
+            spawnPlayersForRoles();
+            document.getElementById('centerStartBtnWrapper').classList.remove('hidden');
+            document.getElementById('roundResultOverlay').classList.add('hidden');
+            document.getElementById('lessonBadge').textContent = val === 'ALL' ? '第 7～12 課綜合' : lessonBank[val].name;
+            document.getElementById('stageProgressBadge').textContent = '準備就緒';
+            document.getElementById('targetMeaningText').textContent = '已切換課次！點擊中間「開始對決」開始全課攻守輪流大戰！';
+            updateScoreboardUI();
+        }
+
+        function changeDifficulty(val) {
+            difficulty = val;
+            spawnGhosts();
+            showToast(`巡邏幽靈數量已調整為 ${val} 隻！`);
+        }
+
+        function toggleFirstHunterPreference() {
+            firstHunterPreference = firstHunterPreference === 'boys' ? 'girls' : 'boys';
+            const btn = document.getElementById('firstHunterBtn');
+            if (firstHunterPreference === 'boys') {
+                btn.innerHTML = '<i class="fa-solid fa-skull mr-1"></i> 先當鬼：男生組';
+                btn.className = 'px-2.5 py-1.5 rounded-xl bg-blue-600/30 hover:bg-blue-600/50 border border-blue-400/50 text-blue-200 text-xs font-black transition';
+            } else {
+                btn.innerHTML = '<i class="fa-solid fa-skull mr-1"></i> 先當鬼：女生組';
+                btn.className = 'px-2.5 py-1.5 rounded-xl bg-rose-600/30 hover:bg-rose-600/50 border border-rose-400/50 text-rose-200 text-xs font-black transition';
+            }
+            if (gameState === 'idle') {
+                hunterTeam = firstHunterPreference;
+                spawnPlayersForRoles();
+                updateScoreboardUI();
+            }
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const el = document.getElementById('toastBanner');
+            el.textContent = msg;
+            el.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+        }
+
+        // ==========================================
+        // 6. 全螢幕切換與畫布尺寸自適應
+        // ==========================================
+        function toggleGameFullscreen() {
+            const header = document.querySelector('header');
+            const exitBtn = document.getElementById('exitTheaterBtn');
+            const fsBtn = document.getElementById('fullscreenBtn');
+
+            if (!document.fullscreenElement && !isTheaterFullscreen) {
+                isTheaterFullscreen = true;
+                header.classList.add('hidden');
+                exitBtn.classList.remove('hidden');
+                fsBtn.innerHTML = '<i class="fa-solid fa-compress mr-1"></i> 退出全螢幕';
+                if (document.documentElement.requestFullscreen) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                }
+            } else {
+                isTheaterFullscreen = false;
+                header.classList.remove('hidden');
+                exitBtn.classList.add('hidden');
+                fsBtn.innerHTML = '<i class="fa-solid fa-expand mr-1"></i> 全螢幕';
+                if (document.fullscreenElement && document.exitFullscreen) {
+                    document.exitFullscreen().catch(() => {});
+                }
+            }
+            setTimeout(resizeCanvas, 60);
+        }
+
+        document.addEventListener('fullscreenchange', () => {
+            if (!document.fullscreenElement && isTheaterFullscreen) {
+                isTheaterFullscreen = false;
+                document.querySelector('header').classList.remove('hidden');
+                document.getElementById('exitTheaterBtn').classList.add('hidden');
+                document.getElementById('fullscreenBtn').innerHTML = '<i class="fa-solid fa-expand mr-1"></i> 全螢幕';
+                setTimeout(resizeCanvas, 60);
+            }
+        });
+
+        function resizeCanvas() {
+            const wrapper = document.getElementById('canvasWrapper');
+            if (!wrapper) return;
+            const rect = wrapper.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            tileW = rect.width / COLS;
+            tileH = rect.height / ROWS;
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // ==========================================
+        // 7. 鍵盤與大屏多點觸控／滑鼠控制
+        // ==========================================
+        function setPlayerInputDirection(teamKey, dx, dy) {
+            if (gameState === 'idle') {
+                startNewMatch();
+            }
+            if (gameState !== 'playing') return;
+            const p = players.find(pl => pl.team === teamKey);
+            if (!p) return;
+            p.nextDir = { x: dx, y: dy };
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+            const key = e.key ? e.key.toLowerCase() : '';
+            // 方向鍵控制男生組 (1P)
+            if (e.code === 'ArrowUp' || key === 'arrowup') { e.preventDefault(); setPlayerInputDirection('boys', 0, -1); }
+            else if (e.code === 'ArrowDown' || key === 'arrowdown') { e.preventDefault(); setPlayerInputDirection('boys', 0, 1); }
+            else if (e.code === 'ArrowLeft' || key === 'arrowleft') { e.preventDefault(); setPlayerInputDirection('boys', -1, 0); }
+            else if (e.code === 'ArrowRight' || key === 'arrowright') { e.preventDefault(); setPlayerInputDirection('boys', 1, 0); }
+            // WASD 控制女生組 (2P)
+            else if (e.code === 'KeyW' || key === 'w') { e.preventDefault(); setPlayerInputDirection('girls', 0, -1); }
+            else if (e.code === 'KeyS' || key === 's') { e.preventDefault(); setPlayerInputDirection('girls', 0, 1); }
+            else if (e.code === 'KeyA' || key === 'a') { e.preventDefault(); setPlayerInputDirection('girls', -1, 0); }
+            else if (e.code === 'KeyD' || key === 'd') { e.preventDefault(); setPlayerInputDirection('girls', 1, 0); }
+        });
+
+        const activePointers = new Map();
+
+        function pruneStalePointers(liveTouchIds) {
+            const now = performance.now();
+            for (const [id, info] of activePointers.entries()) {
+                if (id.startsWith('t_') && liveTouchIds && !liveTouchIds.has(id)) {
+                    activePointers.delete(id);
+                } else if (now - info.lastTime > 1500) {
+                    activePointers.delete(id);
+                }
+            }
+        }
+
+        function pickSmartTeamForTouch(clientX, clientY) {
+            const rect = canvas.getBoundingClientRect();
+            const relX = clientX - rect.left;
+            const relY = clientY - rect.top;
+
+            // 若目前已有另一隻手指在畫面上控制其中一隊，則新觸控自動分配給另一隊（支援雙人同時大屏操作）
+            const activeTeams = new Set();
+            for (const info of activePointers.values()) {
+                activeTeams.add(info.teamKey);
+            }
+            if (activeTeams.size === 1) {
+                return activeTeams.has('boys') ? 'girls' : 'boys';
+            }
+
+            // 單指觸控或滑鼠操作時：若點擊位置明顯靠近某一隻小精靈（3格內），直接控制該精靈；否則依左半屏(男生)/右半屏(女生)分配
+            const touchTileX = relX / tileW;
+            const touchTileY = relY / tileH;
+            const boys = players.find(p => p.team === 'boys');
+            const girls = players.find(p => p.team === 'girls');
+
+            if (boys && girls) {
+                const distBoys = Math.hypot(touchTileX - boys.x, touchTileY - boys.y);
+                const distGirls = Math.hypot(touchTileX - girls.x, touchTileY - girls.y);
+                if (Math.min(distBoys, distGirls) < 3.5 && Math.abs(distBoys - distGirls) > 0.4) {
+                    return distBoys < distGirls ? 'boys' : 'girls';
+                }
+            }
+
+            return relX < rect.width / 2 ? 'boys' : 'girls';
+        }
+
+        function handleGestureStart(id, clientX, clientY) {
+            const teamKey = pickSmartTeamForTouch(clientX, clientY);
+            activePointers.delete(id);
+            activePointers.set(id, {
+                teamKey,
+                anchorX: clientX,
+                anchorY: clientY,
+                turnAnchorX: clientX,
+                turnAnchorY: clientY,
+                lockedDir: null,
+                lastTime: performance.now()
+            });
+        }
+
+        function handleGestureMove(id, clientX, clientY) {
+            const info = activePointers.get(id);
+            if (!info) return;
+            info.lastTime = performance.now();
+
+            if (!info.lockedDir) {
+                const dx = clientX - info.anchorX;
+                const dy = clientY - info.anchorY;
+                if (Math.hypot(dx, dy) < 12) return;
+
+                let dirX = 0, dirY = 0;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    dirX = dx > 0 ? 1 : -1;
+                } else {
+                    dirY = dy > 0 ? 1 : -1;
+                }
+                info.lockedDir = `${dirX},${dirY}`;
+                info.turnAnchorX = clientX;
+                info.turnAnchorY = clientY;
+                setPlayerInputDirection(info.teamKey, dirX, dirY);
+            } else {
+                const tdx = clientX - info.turnAnchorX;
+                const tdy = clientY - info.turnAnchorY;
+                if (Math.hypot(tdx, tdy) < 18) return;
+
+                let newDirX = 0, newDirY = 0;
+                if (Math.abs(tdx) > Math.abs(tdy)) {
+                    newDirX = tdx > 0 ? 1 : -1;
+                } else {
+                    newDirY = tdy > 0 ? 1 : -1;
+                }
+                const newKey = `${newDirX},${newDirY}`;
+                if (newKey !== info.lockedDir) {
+                    info.lockedDir = newKey;
+                    info.turnAnchorX = clientX;
+                    info.turnAnchorY = clientY;
+                    setPlayerInputDirection(info.teamKey, newDirX, newDirY);
+                } else {
+                    info.turnAnchorX = clientX;
+                    info.turnAnchorY = clientY;
+                }
+            }
+        }
+
+        function handleGestureEnd(id) {
+            activePointers.delete(id);
+        }
+
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            const liveIds = new Set();
+            for (let i = 0; i < e.touches.length; i++) {
+                liveIds.add(`t_${e.touches[i].identifier}`);
+            }
+            pruneStalePointers(liveIds);
+
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                handleGestureStart(`t_${t.identifier}`, t.clientX, t.clientY);
+            }
+        }, { passive: false });
+
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                const tid = `t_${t.identifier}`;
+                if (!activePointers.has(tid)) {
+                    handleGestureStart(tid, t.clientX, t.clientY);
+                } else {
+                    handleGestureMove(tid, t.clientX, t.clientY);
+                }
+            }
+        }, { passive: false });
+
+        const finishTouch = (e) => {
+            if (e.cancelable) e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                handleGestureEnd(`t_${t.identifier}`);
+            }
+        };
+        canvas.addEventListener('touchend', finishTouch, { passive: false });
+        canvas.addEventListener('touchcancel', finishTouch, { passive: false });
+
+        let isMouseDragging = false;
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button !== 0) return;
+            pruneStalePointers(null);
+            isMouseDragging = true;
+            handleGestureStart('mouse', e.clientX, e.clientY);
+        });
+        window.addEventListener('mousemove', (e) => {
+            if (!isMouseDragging) return;
+            handleGestureMove('mouse', e.clientX, e.clientY);
+        });
+        window.addEventListener('mouseup', () => {
+            if (!isMouseDragging) return;
+            isMouseDragging = false;
+            handleGestureEnd('mouse');
+        });
+
+        // ==========================================
+        // 8. 物理移動、抓人與雙正解房間判定
+        // ==========================================
+        function isWalkableTile(col, row, isHunter) {
+            if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return false;
+            const cell = BASE_MAZE[row][col];
+            if (cell === 1) return false;
+            return true;
+        }
+
+        function getRoomAtTile(col, row) {
+            return roomAnswers.find(r => col >= r.col && col <= r.col + 1 && row >= r.row && row <= r.row + 1);
+        }
+
+        function updateGameEntities(dt) {
+            if (gameState !== 'playing') return;
+
+            roundRemaining -= dt;
+            if (roundRemaining <= 0) {
+                roundRemaining = 0;
+                updateScoreboardUI();
+                handleQuestionTimeUp();
+                return;
+            }
+
+            // 豆子重生倒數
+            for (let i = dotRespawnTimers.length - 1; i >= 0; i--) {
+                dotRespawnTimers[i].timer -= dt;
+                if (dotRespawnTimers[i].timer <= 0) {
+                    const { row, col } = dotRespawnTimers[i];
+                    if (mazeGrid[row][col] === 2) {
+                        mazeGrid[row][col] = 0;
+                    }
+                    dotRespawnTimers.splice(i, 1);
+                }
+            }
+
+            roomAnswers.forEach(r => {
+                if (r.wrongFlash > 0) r.wrongFlash = Math.max(0, r.wrongFlash - dt);
+                if (r.correctFlash > 0) r.correctFlash = Math.max(0, r.correctFlash - dt);
+            });
+
+            // 更新兩位玩家小精靈移動
+            for (let i = 0; i < players.length; i++) {
+                const player = players[i];
+                const isHunter = (player.role === 'hunter');
+
+                player.mouthPhase += dt * 12;
+                if (player.invuln > 0) player.invuln = Math.max(0, player.invuln - dt);
+                if (player.spawnGlow > 0) player.spawnGlow = Math.max(0, player.spawnGlow - dt);
+
+                const col = Math.floor(player.x);
+                const row = Math.floor(player.y);
+                const centerX = col + 0.5;
+                const centerY = row + 0.5;
+                const distToCenter = Math.hypot(player.x - centerX, player.y - centerY);
+
+                // 強化轉向判定：只要目標方向是走道，無論是靜止起步、反向折返或路口轉彎都能立即響應
+                if (player.nextDir.x !== 0 || player.nextDir.y !== 0) {
+                    const targetCol = col + player.nextDir.x;
+                    const targetRow = row + player.nextDir.y;
+                    const canGoTarget = isWalkableTile(targetCol, targetRow, isHunter);
+
+                    if (canGoTarget) {
+                        const isStopped = (player.dir.x === 0 && player.dir.y === 0);
+                        const isOpposite = (player.nextDir.x === -player.dir.x && player.nextDir.y === -player.dir.y);
+                        const isNewDir = (player.nextDir.x !== player.dir.x || player.nextDir.y !== player.dir.y);
+
+                        if (isStopped || isOpposite) {
+                            if (player.nextDir.x !== 0) player.y = centerY;
+                            if (player.nextDir.y !== 0) player.x = centerX;
+                            player.dir = { ...player.nextDir };
+                        } else if (isNewDir && distToCenter <= 0.75) {
+                            player.x = centerX;
+                            player.y = centerY;
+                            player.dir = { ...player.nextDir };
+                        }
+                    }
+                }
+
+                if (player.dir.x !== 0 || player.dir.y !== 0) {
+                    const step = player.speed * dt;
+                    let nextX = player.x + player.dir.x * step;
+                    let nextY = player.y + player.dir.y * step;
+
+                    const aheadCol = Math.floor(nextX + player.dir.x * 0.45);
+                    const aheadRow = Math.floor(nextY + player.dir.y * 0.45);
+
+                    if (!isWalkableTile(aheadCol, aheadRow, isHunter)) {
+                        nextX = centerX;
+                        nextY = centerY;
+                        player.dir = { x: 0, y: 0 };
+                    } else {
+                        if (player.dir.x !== 0) nextY += (centerY - nextY) * 0.4;
+                        if (player.dir.y !== 0) nextX += (centerX - nextX) * 0.4;
+                    }
+                    player.x = nextX;
+                    player.y = nextY;
+                }
+
+                const curCol = Math.floor(player.x);
+                const curRow = Math.floor(player.y);
+
+                // 只有「逃脫方」可以吃豆子（每顆 +1 分）並進入答案房間；當鬼方進入房間則會被彈回走道
+                if (isHunter) {
+                    const enteredRoom = getRoomAtTile(curCol, curRow);
+                    if (enteredRoom) {
+                        // 將當鬼方推回房間外圍的安全走道，避免守在房間裡面
+                        if (enteredRoom.row < 5) {
+                            player.y = enteredRoom.row + 2.5;
+                        } else {
+                            player.y = enteredRoom.row - 0.5;
+                        }
+                        player.dir = { x: 0, y: 0 };
+                        player.nextDir = { x: 0, y: 0 };
+                        showToast('當鬼不能躲進房間裡面守株待兔喔！');
+                    }
+                } else {
+                    if (mazeGrid[curRow] && mazeGrid[curRow][curCol] === 0) {
+                        mazeGrid[curRow][curCol] = 2;
+                        teamScores[player.team] += 1;
+                        playSound('dot');
+                        dotRespawnTimers.push({ row: curRow, col: curCol, timer: 6.0 });
+                    }
+
+                    const enteredRoom = getRoomAtTile(curCol, curRow);
+                    if (enteredRoom) {
+                        if (enteredRoom.isCorrect) {
+                            // 時間內進入正確房間得 20 分，同一局 60 秒內不換鬼，直接出下一題繼續挑戰！
+                            teamScores[player.team] += 20;
+                            teamStats[player.team].rooms += 1;
+                            roundAnsweredCount += 1;
+                            playSound('correct');
+                            advanceToNextQuestionSameHunter(`${player.name}答對「${enteredRoom.word}」+20 分（本局已對 ${roundAnsweredCount} 題）！`);
+                            return;
+                        } else {
+                            // 進錯房間扣 10 分並傳送回隨機位置
+                            enteredRoom.wrongFlash = 0.8;
+                            teamScores[player.team] = Math.max(0, teamScores[player.team] - 10);
+                            playSound('hurt');
+                            showToast(`${player.name}跑錯房間「${enteredRoom.word}」-10 分！`);
+                            const respawn = pickRandomRunnerSpawn();
+                            player.x = respawn.x;
+                            player.y = respawn.y;
+                            player.dir = { x: 0, y: 0 };
+                            player.nextDir = { x: 0, y: 0 };
+                            player.invuln = 1.8;
+                            player.spawnGlow = 5.0;
+                        }
+                    }
+                }
+            }
+
+            // 檢查當鬼的小精靈是否抓到對方小精靈
+            const hunter = players.find(p => p.role === 'hunter');
+            const runner = players.find(p => p.role === 'runner');
+            if (hunter && runner && runner.invuln <= 0) {
+                const dist = Math.hypot(hunter.x - runner.x, hunter.y - runner.y);
+                if (dist < 0.72) {
+                    // 被抓到：對方(當鬼)得 20 分，自己(逃脫方)扣 10 分，同一局 60 秒內不換鬼，換下一題繼續！
+                    teamScores[hunter.team] += 20;
+                    teamScores[runner.team] = Math.max(0, teamScores[runner.team] - 10);
+                    teamStats[hunter.team].catches += 1;
+                    playSound('catch');
+                    advanceToNextQuestionSameHunter(`抓到了！${hunter.name} +20 分，${runner.name} -10 分（繼續下一題）！`);
+                    return;
+                }
+            }
+
+            // 保留的 5 隻巡邏幽靈（干擾逃脫方）
+            ghosts.forEach(ghost => {
+                const col = Math.floor(ghost.x);
+                const row = Math.floor(ghost.y);
+                const centerX = col + 0.5;
+                const centerY = row + 0.5;
+                const dist = Math.hypot(ghost.x - centerX, ghost.y - centerY);
+                const tileKey = `${col},${row}`;
+
+                if (dist < 0.14 && ghost.lastTileKey !== tileKey) {
+                    ghost.x = centerX;
+                    ghost.y = centerY;
+                    ghost.lastTileKey = tileKey;
+
+                    const dirs = [
+                        { x: 1, y: 0 },
+                        { x: -1, y: 0 },
+                        { x: 0, y: 1 },
+                        { x: 0, y: -1 }
+                    ];
+                    const valid = dirs.filter(d => {
+                        const nc = col + d.x;
+                        const nr = row + d.y;
+                        if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) return false;
+                        return BASE_MAZE[nr][nc] === 0;
+                    });
+
+                    const nonReverse = valid.filter(d => !(d.x === -ghost.dir.x && d.y === -ghost.dir.y));
+                    const choices = nonReverse.length > 0 ? nonReverse : valid;
+                    if (choices.length > 0) {
+                        ghost.dir = choices[Math.floor(Math.random() * choices.length)];
+                    } else {
+                        ghost.dir = { x: -ghost.dir.x, y: -ghost.dir.y };
+                    }
+                }
+
+                ghost.x += ghost.dir.x * ghost.speed * dt;
+                ghost.y += ghost.dir.y * ghost.speed * dt;
+
+                // 巡邏幽靈只會干擾逃脫方（撞到扣 5 分並傳送回隨機位置）
+                if (runner && runner.invuln <= 0) {
+                    if (Math.hypot(runner.x - ghost.x, runner.y - ghost.y) < 0.65) {
+                        teamScores[runner.team] = Math.max(0, teamScores[runner.team] - 5);
+                        playSound('hurt');
+                        showToast(`${runner.name}撞到巡邏幽靈 -5 分！`);
+                        const respawn = pickRandomRunnerSpawn();
+                        runner.x = respawn.x;
+                        runner.y = respawn.y;
+                        runner.dir = { x: 0, y: 0 };
+                        runner.nextDir = { x: 0, y: 0 };
+                        runner.invuln = 2.0;
+                        runner.spawnGlow = 5.0;
+                    }
+                }
+            });
+
+            updateScoreboardUI();
+        }
+
+        // ==========================================
+        // 9. 畫布繪製引擎
+        // ==========================================
+        function drawGame() {
+            const w = COLS * tileW;
+            const h = ROWS * tileH;
+            ctx.clearRect(0, 0, w, h);
+
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(0, 0, w, h);
+
+            // 繪製迷宮牆壁、中央當鬼基地與豆子
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const x = c * tileW;
+                    const y = r * tileH;
+                    const cell = mazeGrid[r] ? mazeGrid[r][c] : BASE_MAZE[r][c];
+
+                    if (cell === 1) {
+                        ctx.fillStyle = '#1e3a8a';
+                        ctx.fillRect(x + 1, y + 1, tileW - 2, tileH - 2);
+                        ctx.strokeStyle = '#3b82f6';
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(x + 2, y + 2, tileW - 4, tileH - 4);
+                    } else if (cell === 2 && r >= 5 && r <= 7 && c >= 9 && c <= 11) {
+                        ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+                        ctx.fillRect(x, y, tileW, tileH);
+                    } else if (cell === 0) {
+                        ctx.fillStyle = '#fde047';
+                        ctx.beginPath();
+                        ctx.arc(x + tileW / 2, y + tileH / 2, Math.min(tileW, tileH) * 0.11, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+
+            // 中央基地文字標示
+            ctx.fillStyle = 'rgba(251, 113, 133, 0.65)';
+            ctx.font = `900 ${Math.max(12, Math.floor(tileH * 0.30))}px "Noto Sans TC", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('當鬼起點', 10.5 * tileW, 5.45 * tileH);
+
+            // 中央分隔線與雙側觸控提示
+            ctx.save();
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.20)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([8, 8]);
+            ctx.beginPath();
+            ctx.moveTo(w / 2, 0);
+            ctx.lineTo(w / 2, h);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.font = `900 ${Math.max(11, Math.floor(tileH * 0.25))}px "Noto Sans TC", sans-serif`;
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.42)';
+            ctx.fillText('◀ 左半屏輕滑：男生組 (1P)', w * 0.25, h - tileH * 0.48);
+            ctx.fillStyle = 'rgba(251, 113, 133, 0.42)';
+            ctx.fillText('右半屏輕滑：女生組 (2P) ▶', w * 0.75, h - tileH * 0.48);
+            ctx.restore();
+
+            // 繪製 8 個答案房間
+            ROOM_SLOTS.forEach((slot, idx) => {
+                const rx = slot.col * tileW + 3;
+                const ry = slot.row * tileH + 3;
+                const rw = tileW * 2 - 6;
+                const rh = tileH * 2 - 6;
+                const roomData = roomAnswers[idx];
+
+                let bg = '#0f172a';
+                let border = '#f59e0b';
+                let textColor = '#fef08a';
+                let labelText = '？';
+
+                if (roomData) {
+                    labelText = roomData.word;
+                    if (roomData.wrongFlash > 0) {
+                        bg = '#881337';
+                        border = '#fb7185';
+                        textColor = '#ffe4e6';
+                    }
+                }
+
+                ctx.fillStyle = bg;
+                ctx.beginPath();
+                ctx.roundRect(rx, ry, rw, rh, 14);
+                ctx.fill();
+
+                ctx.strokeStyle = border;
+                ctx.lineWidth = 3.5;
+                ctx.stroke();
+
+                const maxFontSize = Math.floor(rh * 0.42);
+                const fitByWidth = Math.floor((rw - 12) / Math.max(2, labelText.length));
+                const fontSize = Math.max(15, Math.min(maxFontSize, fitByWidth));
+                ctx.fillStyle = textColor;
+                ctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(labelText, rx + rw / 2, ry + rh / 2);
+            });
+
+            // 繪製男生組 & 女生組小精靈（區分「當鬼」與「逃脫」造型）
+            players.forEach(p => {
+                const px = p.x * tileW;
+                const py = p.y * tileH;
+                const radius = Math.min(tileW, tileH) * 0.42;
+                const isHunter = (p.role === 'hunter');
+
+                // 逃脫方前 5 秒重生發光雷達波紋（即使在無敵閃爍期間也持續顯示，方便學生定位）
+                if (!isHunter && p.spawnGlow > 0) {
+                    ctx.save();
+                    const pulse = (performance.now() % 900) / 900;
+                    const waveRadius = radius * (1.2 + pulse * 1.9);
+                    ctx.strokeStyle = `rgba(250, 204, 21, ${(1 - pulse) * 0.9})`;
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.arc(px, py, waveRadius, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    const grad = ctx.createRadialGradient(px, py, radius * 0.4, px, py, radius * 2.1);
+                    grad.addColorStop(0, 'rgba(250, 204, 21, 0.55)');
+                    grad.addColorStop(0.6, 'rgba(52, 211, 153, 0.25)');
+                    grad.addColorStop(1, 'rgba(52, 211, 153, 0)');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(px, py, radius * 2.1, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                if (p.invuln > 0 && Math.floor(p.invuln * 10) % 2 === 0) return;
+
+                // 當鬼者外圈紅色警戒光環；逃脫者常駐亮綠聚光燈光環
+                if (isHunter) {
+                    ctx.save();
+                    ctx.strokeStyle = 'rgba(244, 63, 94, 0.75)';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(px, py, radius * 1.28, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                } else {
+                    ctx.save();
+                    ctx.strokeStyle = p.spawnGlow > 0 ? '#fde047' : 'rgba(52, 211, 153, 0.85)';
+                    ctx.lineWidth = p.spawnGlow > 0 ? 4 : 3;
+                    ctx.beginPath();
+                    ctx.arc(px, py, radius * 1.25, 0, Math.PI * 2);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+
+                let angle = 0;
+                if (p.dir.x === 1) angle = 0;
+                else if (p.dir.x === -1) angle = Math.PI;
+                else if (p.dir.y === -1) angle = -Math.PI / 2;
+                else if (p.dir.y === 1) angle = Math.PI / 2;
+
+                const mouth = (p.dir.x === 0 && p.dir.y === 0) ? 0.22 : (0.12 + Math.abs(Math.sin(p.mouthPhase)) * 0.25);
+
+                ctx.save();
+                if (!isHunter) {
+                    ctx.shadowColor = p.spawnGlow > 0 ? '#fde047' : '#34d399';
+                    ctx.shadowBlur = p.spawnGlow > 0 ? 22 : 12;
+                }
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.moveTo(px, py);
+                ctx.arc(px, py, radius, angle + mouth * Math.PI, angle + (2 - mouth) * Math.PI);
+                ctx.closePath();
+                ctx.fill();
+
+                // 逃脫方加上高對比亮白外框，避免被豆子或迷宮背景淹沒
+                if (!isHunter) {
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 2.5;
+                    ctx.stroke();
+                }
+                ctx.restore();
+
+                // 當鬼者頭頂畫一對紅色惡魔角
+                if (isHunter) {
+                    ctx.fillStyle = '#f43f5e';
+                    ctx.beginPath();
+                    ctx.moveTo(px - radius * 0.55, py - radius * 0.65);
+                    ctx.lineTo(px - radius * 0.85, py - radius * 1.25);
+                    ctx.lineTo(px - radius * 0.15, py - radius * 0.85);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    ctx.beginPath();
+                    ctx.moveTo(px + radius * 0.55, py - radius * 0.65);
+                    ctx.lineTo(px + radius * 0.85, py - radius * 1.25);
+                    ctx.lineTo(px + radius * 0.15, py - radius * 0.85);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+
+                // 繪製移動方向指示小三角，讓學生清楚看到目前前進方向
+                const indDir = (p.dir.x !== 0 || p.dir.y !== 0) ? p.dir : p.nextDir;
+                if (indDir && (indDir.x !== 0 || indDir.y !== 0)) {
+                    ctx.save();
+                    ctx.translate(px + indDir.x * (radius + 6), py + indDir.y * (radius + 6));
+                    ctx.rotate(Math.atan2(indDir.y, indDir.x));
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath();
+                    ctx.moveTo(6, 0);
+                    ctx.lineTo(-4, -4);
+                    ctx.lineTo(-4, 4);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                // 頭頂身份標籤
+                ctx.fillStyle = isHunter ? '#fda4af' : '#6ee7b7';
+                ctx.font = `900 ${Math.max(10, Math.floor(radius * 0.62))}px "Noto Sans TC", sans-serif`;
+                ctx.textAlign = 'center';
+                const roleTag = isHunter ? `${p.name}(鬼)` : `${p.name}(逃)`;
+                ctx.fillText(roleTag, px, py - radius - (isHunter ? 10 : 5));
+            });
+
+            // 繪製 5 隻巡邏幽靈
+            ghosts.forEach(g => {
+                const gx = g.x * tileW;
+                const gy = g.y * tileH;
+                const r = Math.min(tileW, tileH) * 0.35;
+
+                ctx.fillStyle = g.color;
+                ctx.beginPath();
+                ctx.arc(gx, gy - r * 0.15, r, Math.PI, 0);
+                ctx.lineTo(gx + r, gy + r * 0.85);
+                ctx.lineTo(gx + r * 0.33, gy + r * 0.55);
+                ctx.lineTo(gx, gy + r * 0.85);
+                ctx.lineTo(gx - r * 0.33, gy + r * 0.55);
+                ctx.lineTo(gx - r, gy + r * 0.85);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(gx - r * 0.32, gy - r * 0.2, r * 0.24, 0, Math.PI * 2);
+                ctx.arc(gx + r * 0.32, gy - r * 0.2, r * 0.24, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#0f172a';
+                ctx.beginPath();
+                ctx.arc(gx - r * 0.32 + g.dir.x * 2, gy - r * 0.2 + g.dir.y * 2, r * 0.12, 0, Math.PI * 2);
+                ctx.arc(gx + r * 0.32 + g.dir.x * 2, gy - r * 0.2 + g.dir.y * 2, r * 0.12, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // ==========================================
+        // 10. 題庫管理 Modal 與主遊戲迴圈
+        // ==========================================
+        function openQuestionModal() {
+            document.getElementById('questionModal').classList.remove('hidden');
+            renderQuestionList();
+        }
+
+        function closeQuestionModal() {
+            document.getElementById('questionModal').classList.add('hidden');
+        }
+
+        function renderQuestionList() {
+            const container = document.getElementById('questionListContainer');
+            const items = getActiveLessonItems();
+            container.innerHTML = items.map((it, idx) => `
+                <div class="flex items-center justify-between gap-2 bg-slate-800/90 border border-slate-700 rounded-xl px-3 py-2">
+                    <div>
+                        <span class="text-amber-300 font-black text-sm mr-2">${it.word}</span>
+                        <span class="text-slate-300 text-xs font-bold">${it.meaning}</span>
+                    </div>
+                    ${currentLessonKey !== 'ALL' ? `
+                        <button onclick="deleteQuestionItem(${idx})" class="px-2 py-1 rounded-lg bg-rose-600/30 hover:bg-rose-600 text-rose-200 hover:text-white text-xs font-black">刪除</button>
+                    ` : ''}
+                </div>
+            `).join('');
+        }
+
+        function addCustomQuestion() {
+            if (currentLessonKey === 'ALL') {
+                showToast('請先選擇單一課次（第7～12課）再新增圈詞！');
+                return;
+            }
+            const word = document.getElementById('newWordInput').value.trim();
+            const meaning = document.getElementById('newMeaningInput').value.trim();
+            if (!word || !meaning) {
+                showToast('請輸入圈詞與解釋！');
+                return;
+            }
+            lessonBank[currentLessonKey].items.push({ word, meaning });
+            document.getElementById('newWordInput').value = '';
+            document.getElementById('newMeaningInput').value = '';
+            renderQuestionList();
+            showToast(`已新增圈詞「${word}」！`);
+        }
+
+        function deleteQuestionItem(idx) {
+            if (currentLessonKey === 'ALL') return;
+            if (lessonBank[currentLessonKey].items.length <= 4) {
+                showToast('每課至少需保留 4 個圈詞才能出題喔！');
+                return;
+            }
+            lessonBank[currentLessonKey].items.splice(idx, 1);
+            renderQuestionList();
+            showToast('已刪除該圈詞！');
+        }
+
+        function gameLoop(timestamp) {
+            if (!lastFrameTime) lastFrameTime = timestamp;
+            const dt = Math.min(0.05, (timestamp - lastFrameTime) / 1000);
+            lastFrameTime = timestamp;
+
+            updateGameEntities(dt);
+            drawGame();
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.onload = function () {
+            resizeCanvas();
+            resetMazeDots();
+            spawnGhosts();
+            spawnPlayersForRoles();
+            updateScoreboardUI();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
