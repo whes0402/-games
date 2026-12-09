@@ -1,0 +1,9 @@
+## 🎮 班級互動遊戲啟動器（點擊直接開啟網頁）
+
+* 🚀 **[四上國語第十課《老鼠嫁女兒》大冒險（平板觸控最新版）](https://whes0402.github.io/-games/lesson10A.html)**
+* 📖 [四上國語第十課（舊版）](https://whes0402.github.io/-games/lesson10.html)
+* 🃏 [記憶翻牌 cards.html](https://whes0402.github.io/-games/cards.html)
+* 🐹 [打地鼠 mole.html](https://whes0402.github.io/-games/mole.html)
+* 🟡 [小精靈 pacman.html](https://whes0402.github.io/-games/pacman.html)
+* 👯 [雙人小精靈 pacmantwin.html](https://whes0402.github.io/-games/pacmantwin.html)
+* ❓ [快問快答 quiz.html](https://whes0402.github.io/-games/quiz.html)
