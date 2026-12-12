@@ -1,5 +1,5 @@
 ## 🎮 班級互動遊戲啟動器（點擊直接開啟網頁）
-
+* 🔴 **[寶可夢收服與 3v3 寶貝球對戰版 3v3.html](https://whes0402.github.io/-games/3v3.html)**
 * 🚀 **[四上國語第十課《老鼠嫁女兒》大冒險（平板觸控最新版）](https://whes0402.github.io/-games/lesson10A.html)**
 * 📖 [四上國語第十課（舊版）](https://whes0402.github.io/-games/lesson10.html)
 * 🃏 [記憶翻牌 cards.html](https://whes0402.github.io/-games/cards.html)
