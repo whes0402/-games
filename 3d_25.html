@@ -1,0 +1,3883 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 地下城迷宮競速尋寶：好玩的電路大冒險（四上自然小考）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- MQTT.js (全班即時競速連線) -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <!-- QRCode.js (教室大螢幕掃碼加入) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Google Fonts: Noto Sans TC -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Noto Sans TC', sans-serif;
+      overflow: hidden;
+      background-color: #090d16;
+      color: #f8fafc;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 1;
+      touch-action: none;
+    }
+    canvas#threeCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(251, 191, 36, 0.45); border-radius: 3px; }
+
+    @keyframes pulseGold {
+      0%, 100% { box-shadow: 0 0 12px rgba(251, 191, 36, 0.5); }
+      50% { box-shadow: 0 0 28px rgba(251, 191, 36, 0.95); }
+    }
+    .glow-gold { animation: pulseGold 2s infinite ease-in-out; }
+
+    @keyframes shakeBox {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-8px); }
+      75% { transform: translateX(8px); }
+    }
+    .animate-shake { animation: shakeBox 0.35s ease-in-out; }
+
+    /* 平板方向控制按鈕按壓質感 */
+    .dpad-btn {
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.96));
+      border: 2px solid rgba(251, 191, 36, 0.55);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
+      transition: transform 0.08s, background 0.12s;
+    }
+    .dpad-btn:active, .dpad-btn.active {
+      transform: scale(0.92);
+      background: linear-gradient(145deg, rgba(217, 119, 6, 0.9), rgba(180, 83, 9, 0.96));
+      border-color: #fde68a;
+    }
+  </style>
+</head>
+<body class="w-screen h-screen relative overflow-hidden">
+
+  <!-- =====================================================================
+       1. 3D 地下城迷宮畫布容器
+       ===================================================================== -->
+  <div id="canvas-container"></div>
+
+  <!-- 畫面中央準星 -->
+  <div id="crosshair" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none flex flex-col items-center">
+    <div id="crosshair-ring" class="w-7 h-7 rounded-full border-2 border-amber-300/75 flex items-center justify-center transition-all duration-150">
+      <div class="w-1.5 h-1.5 rounded-full bg-amber-300"></div>
+    </div>
+    <div id="crosshair-label" class="mt-1.5 px-2.5 py-0.5 rounded-full bg-slate-950/90 border border-amber-400/75 text-amber-200 text-xs font-black whitespace-nowrap opacity-0 transition-opacity duration-150 shadow-lg">
+      點擊互動
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       2. 登入大廳畫面 (預設房號 403・學生加入尋寶 vs 老師大螢幕監控)
+       ===================================================================== -->
+  <div id="login-screen" class="fixed inset-0 z-40 flex items-center justify-center bg-gradient-to-br from-slate-950/95 via-indigo-950/90 to-amber-950/95 p-3 md:p-6 overflow-y-auto backdrop-blur-sm">
+    <div class="bg-slate-900/95 border-4 border-amber-400 rounded-3xl p-5 md:p-7 max-w-3xl w-full shadow-2xl my-auto">
+      <div class="text-center mb-4">
+        <span class="inline-block bg-amber-400 text-slate-950 font-black px-3.5 py-0.5 rounded-full text-xs md:text-sm mb-1.5 tracking-wider shadow">
+          國小四上康軒自然第四單元《好玩的電路》・三層 3D 迷宮競速尋寶
+        </span>
+        <h1 class="text-2xl md:text-4xl font-black text-amber-300 drop-shadow-lg">
+          🏰 3D 地下城迷宮競速尋寶
+        </h1>
+        <p class="text-slate-300 text-xs md:text-sm mt-1">
+          無玩家互打・全班同場探險打怪解題・看誰最先穿越三層迷宮奪得「傳說大寶箱」！
+        </p>
+      </div>
+
+      <!-- 身分切換頁籤 -->
+      <div class="grid grid-cols-2 gap-2 bg-slate-800 p-1.5 rounded-2xl mb-4">
+        <button id="tab-student" type="button" onclick="switchLoginRole('student')" class="py-2.5 rounded-xl font-black text-sm md:text-base bg-amber-500 text-slate-950 shadow transition cursor-pointer">
+          🎒 學生加入尋寶
+        </button>
+        <button id="tab-teacher" type="button" onclick="switchLoginRole('teacher')" class="py-2.5 rounded-xl font-black text-sm md:text-base text-slate-300 hover:text-white transition cursor-pointer">
+          🖥️ 老師大螢幕監控
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+        <!-- 左側：房號、姓名與探險家徽章選擇 -->
+        <div class="md:col-span-8 space-y-3">
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-amber-200 text-xs font-bold mb-1">班級房號</label>
+              <input id="input-room" type="text" maxlength="6" value="403" oninput="updateLobbyQR()"
+                     class="w-full px-3 py-2 rounded-xl bg-slate-800 border-2 border-slate-600 focus:border-amber-400 text-white text-lg font-black tracking-widest text-center outline-none" />
+            </div>
+            <div id="student-name-box">
+              <label class="block text-amber-200 text-xs font-bold mb-1">座號與姓名</label>
+              <input id="input-name" type="text" maxlength="12" placeholder="例如：01 小勇者"
+                     class="w-full px-3 py-2 rounded-xl bg-slate-800 border-2 border-slate-600 focus:border-amber-400 text-white text-base font-bold text-center outline-none" />
+            </div>
+          </div>
+
+          <!-- 學生模式：探險家徽章顏色選擇 + 玩法說明 -->
+          <div id="student-fields" class="bg-slate-800/85 border border-slate-700 rounded-2xl p-3.5 space-y-3">
+            <div>
+              <label class="block text-amber-300 text-xs font-black mb-1.5">🛡️ 選擇你的 3D 探險家披風造型：</label>
+              <div id="avatar-picker" class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                <!-- 由 JS 動態生成 6 款 3D 探險家披風造型 -->
+              </div>
+            </div>
+            <div class="bg-slate-950/80 border border-amber-500/30 rounded-xl p-3 text-xs text-slate-200 space-y-1 leading-relaxed">
+              <p class="font-black text-amber-300">🗺️ 三層大型地下城挑戰規則（約 8～10 分鐘）：</p>
+              <p>• <span class="text-amber-300 font-bold">第 1 層 火把石窟</span> → <span class="text-sky-300 font-bold">第 2 層 水晶礦脈</span> → <span class="text-yellow-300 font-bold">第 3 層 法老黃金深淵</span>。</p>
+              <p>• 打敗守衛怪物取得<span class="text-amber-300 font-bold">鑰匙</span>打開上鎖鐵門；<span class="text-emerald-300 font-bold">5 秒內極速答對</span>可獲得加速鞋、補血藥水或迷宮羅盤！</p>
+            </div>
+          </div>
+
+          <!-- 老師模式說明卡片 -->
+          <div id="teacher-fields" class="hidden bg-sky-950/75 border border-sky-500/50 rounded-2xl p-4 text-xs md:text-sm text-sky-100 space-y-2">
+            <p class="font-black text-sky-300 text-base">📺 老師大螢幕即時監控儀表板：</p>
+            <p>• 即時顯示全班同學目前所在的<span class="text-amber-300 font-bold">迷宮樓層（第 1～3 層）</span>、擊敗怪物數、鑰匙持有狀態與剩餘血量。</p>
+            <p>• 設有<span class="text-yellow-300 font-bold">「🏆 傳說寶藏前三名英雄榜」</span>，自動記錄最先找到第 3 層大寶箱的前三名與通關秒數。</p>
+            <p>• 即時統計<span class="text-rose-300 font-bold">「📊 全班易錯題目排行榜」</span>，方便下課前針對全班最常錯的自然觀念進行講解！</p>
+          </div>
+
+          <!-- 老師題庫預覽按鈕 -->
+          <button type="button" onclick="openTeacherPreview()" class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border-2 border-sky-400/60 text-sky-300 font-black text-xs md:text-sm transition cursor-pointer flex items-center justify-center gap-2">
+            <span>📚 老師題庫預覽（檢視全部 25 題「好玩的電路」題目、標準答案與解析）</span>
+          </button>
+        </div>
+
+        <!-- 右側：班級 QR Code 掃碼卡片 -->
+        <div class="md:col-span-4 bg-white text-slate-900 rounded-2xl p-4 text-center shadow-xl border-2 border-amber-300 flex flex-col items-center justify-between">
+          <div class="text-xs font-black text-sky-700 bg-sky-100 px-3 py-0.5 rounded-full">📱 平板/手機掃碼進房</div>
+          <div id="lobby-qrcode" class="my-2 p-2 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-center min-h-[144px] min-w-[144px]"></div>
+          <p class="text-[11px] text-slate-600 leading-tight mb-2">掃描自動帶入房號 <span id="lobby-room-label" class="font-black text-sky-600">403</span></p>
+          <button type="button" onclick="copyJoinLink()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold active:scale-95 transition cursor-pointer">
+            🔗 複製教室加入連結
+          </button>
+        </div>
+      </div>
+
+      <button id="btn-start-game" type="button" onclick="startGame()" class="mt-4 w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-500 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-xl shadow-xl transform active:scale-98 transition cursor-pointer glow-gold">
+        🚀 進入 3D 地下城迷宮開始尋寶！
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       3. 學生端 3D 遊戲抬頭顯示器 HUD
+       ===================================================================== -->
+  <div id="student-hud" class="hidden fixed inset-0 pointer-events-none z-20">
+    <!-- 左上角：樓層資訊、血量、鑰匙、增益道具、計時與即時領先者 -->
+    <div class="absolute top-2.5 left-2.5 pointer-events-auto flex flex-col gap-1.5 max-w-[62vw] sm:max-w-sm">
+      <div class="bg-slate-900/92 border-2 border-amber-400/80 rounded-2xl p-3 shadow-2xl backdrop-blur-md">
+        <!-- 第一列：房號 + 樓層徽章 + MQTT 燈號 -->
+        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+          <span id="hud-room-badge" class="text-[11px] font-black px-2 py-0.5 rounded bg-amber-400 text-slate-950">房號:403</span>
+          <span id="hud-floor-badge" class="text-[11px] font-black px-2 py-0.5 rounded bg-orange-950 text-amber-300 border border-amber-400/50">
+            🔥 第 1 層：火把石窟
+          </span>
+          <span id="mqtt-status" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+            🟢 連線中
+          </span>
+        </div>
+
+        <!-- 第二列：玩家名稱 + 耗時 -->
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <div id="hud-player-name" class="text-sm md:text-base font-black text-white truncate">01 小勇者</div>
+          <div id="hud-timer" class="text-xs md:text-sm font-black text-amber-300 bg-slate-800 px-2.5 py-0.5 rounded-lg border border-slate-700">
+            ⏱️ 00:00
+          </div>
+        </div>
+
+        <!-- 第三列：生命值 (5顆愛心) + 鑰匙狀態 -->
+        <div class="flex items-center justify-between gap-2 text-xs font-bold mb-1.5">
+          <div id="hud-hearts" class="flex items-center gap-0.5 text-sm">❤️❤️❤️❤️❤️</div>
+          <div id="hud-key-badge" class="px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-400">
+            🔑 鑰匙：未取得
+          </div>
+        </div>
+
+        <!-- 第四列：擊敗怪物統計 + 增益道具狀態 -->
+        <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-slate-300 border-t border-slate-800 pt-1.5">
+          <span>⚔️ 擊敗怪物：<strong id="hud-kills" class="text-amber-300">0</strong> 隻</span>
+          <span>👥 同層同學：<strong id="hud-same-floor-mates" class="text-sky-300">0</strong> 人</span>
+          <span id="hud-buff-badge" class="hidden px-2 py-0.5 rounded bg-sky-900/90 text-sky-200 border border-sky-400 font-black">
+            ⚡ 疾風加速中!
+          </span>
+        </div>
+      </div>
+
+      <!-- 全班即時競速領先橫幅 -->
+      <div id="race-leader-banner" class="bg-slate-950/90 border border-amber-400/60 rounded-xl px-3 py-1.5 text-[11px] md:text-xs font-bold text-amber-200 shadow-lg backdrop-blur-sm">
+        🏆 目前領先：探險剛開始，快衝向傳說大寶箱！
+      </div>
+    </div>
+
+    <!-- 左下角：可收合教室即時對話與一鍵快捷短語面板 -->
+    <div id="chat-panel-wrap" class="fixed bottom-3 left-3 pointer-events-auto z-20 w-[52vw] max-w-xs sm:max-w-sm">
+      <div class="bg-slate-950/88 border-2 border-sky-400/70 rounded-2xl shadow-2xl backdrop-blur-md overflow-hidden">
+        <!-- 對話面板標題列 (可點擊收合) -->
+        <div class="px-3 py-1.5 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-1.5">
+          <button type="button" onclick="toggleChatPanel()" class="flex items-center gap-1.5 text-xs font-black text-sky-300 hover:text-sky-200 cursor-pointer">
+            <span>💬 班級探險對話</span>
+            <span id="chat-toggle-arrow" class="text-[10px] bg-slate-800 px-1.5 py-0.5 rounded">▼ 收合</span>
+          </button>
+          <button type="button" id="btn-sim-bots" onclick="toggleDemoBots()" class="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-900/90 hover:bg-indigo-800 text-indigo-200 border border-indigo-400/50 cursor-pointer" title="在單機或預覽時生成 3D 同學體驗">
+            🧪 模擬同學
+          </button>
+        </div>
+
+        <!-- 對話內容與發送區 -->
+        <div id="chat-panel-body" class="p-2.5 space-y-2">
+          <!-- 歷史訊息捲動區 -->
+          <div id="chat-messages-list" class="h-24 md:h-28 overflow-y-auto space-y-1 text-[11px] md:text-xs pr-1">
+            <div class="text-slate-400">📢 點擊下方快捷語或輸入文字，同層同學的 3D 頭頂會跳出對話氣泡！</div>
+          </div>
+
+          <!-- 平板一鍵快捷短語列 -->
+          <div class="flex flex-wrap gap-1">
+            <button type="button" onclick="sendQuickChat('👋 大家好！')" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-sky-900 border border-slate-700 text-[10px] font-bold text-amber-200 cursor-pointer">👋 大家好</button>
+            <button type="button" onclick="sendQuickChat('🧭 鑰匙在前面！')" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-sky-900 border border-slate-700 text-[10px] font-bold text-amber-200 cursor-pointer">🧭 鑰匙在前面</button>
+            <button type="button" onclick="sendQuickChat('⚡ 這題考串聯並聯！')" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-sky-900 border border-slate-700 text-[10px] font-bold text-sky-200 cursor-pointer">⚡ 串聯並聯</button>
+            <button type="button" onclick="sendQuickChat('🏃 衝啊搶寶藏！')" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-sky-900 border border-slate-700 text-[10px] font-bold text-emerald-200 cursor-pointer">🏃 衝啊搶寶藏</button>
+            <button type="button" onclick="sendQuickChat('💪 加油快到了！')" class="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-sky-900 border border-slate-700 text-[10px] font-bold text-rose-200 cursor-pointer">💪 加油</button>
+          </div>
+
+          <!-- 自訂文字輸入框 -->
+          <form onsubmit="handleChatFormSubmit(event)" class="flex items-center gap-1.5">
+            <input id="chat-text-input" type="text" maxlength="36" placeholder="輸入聊天訊息 (最多36字)..."
+                   class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-sky-400 text-white text-xs outline-none" />
+            <button type="submit" class="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs shrink-0 cursor-pointer">
+              發送
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右上角：迷霧探索小地圖 (Fog-of-War Minimap) -->
+    <div class="absolute top-2.5 right-2.5 pointer-events-auto flex flex-col items-end gap-1.5">
+      <div class="bg-slate-950/92 border-2 border-amber-400/80 rounded-2xl p-2 shadow-2xl backdrop-blur-md">
+        <div class="flex items-center justify-between text-[10px] font-black text-amber-300 mb-1 px-0.5">
+          <span>🗺️ 迷霧小地圖</span>
+          <span id="minimap-floor-label">1F</span>
+        </div>
+        <canvas id="minimapCanvas" width="136" height="136" class="rounded-xl bg-slate-900 border border-slate-700 block"></canvas>
+        <div class="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] text-slate-300 mt-1 px-0.5">
+          <span><span class="text-rose-400">●</span> 怪物</span>
+          <span><span class="text-amber-300">★</span> 鑰匙守衛</span>
+          <span><span class="text-purple-400">●</span> 同層同學</span>
+          <span><span class="text-emerald-400">◆</span> 傳送/寶箱</span>
+        </div>
+      </div>
+      <button type="button" id="btn-sound-toggle" onclick="toggleSound()" class="px-2.5 py-1 rounded-xl bg-slate-900/90 border border-slate-600 text-xs font-bold text-slate-200 shadow">
+        🔊 音效開
+      </button>
+    </div>
+
+    <!-- 中央下方動態情境提示條 -->
+    <div id="hud-context-toast" class="fixed bottom-44 md:bottom-8 left-1/2 -translate-x-1/2 w-[90vw] max-w-md pointer-events-none text-center">
+      <div id="hud-toast-text" class="inline-block bg-slate-950/90 border border-amber-400/70 text-amber-100 text-xs md:text-sm font-black px-4 py-1.5 rounded-full shadow-xl backdrop-blur-sm">
+        🧭 前進探索迷宮，遇見怪物或寶箱點擊即可答題挑戰！
+      </div>
+    </div>
+
+    <!-- 右下角：平板專用方向控制盤 + 大顆互動挑戰鈕 -->
+    <div class="fixed bottom-3 right-3 md:bottom-5 md:right-5 pointer-events-auto flex items-end gap-2.5 z-20">
+      <!-- 面對目標時的超大互動按鈕 -->
+      <button type="button" id="btn-big-interact" onclick="interactFrontTarget()" class="h-16 px-4 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 border-2 border-yellow-200 font-black text-sm md:text-base shadow-2xl flex items-center gap-1.5 active:scale-92 transition cursor-pointer">
+        <span class="text-xl">⚔️</span>
+        <span id="big-interact-label">互動 / 挑戰</span>
+      </button>
+
+      <!-- 四方向移動與轉向按鈕 -->
+      <div class="grid grid-cols-3 gap-1.5 w-36 h-36 md:w-40 md:h-40">
+        <div></div>
+        <button type="button" id="ctrl-forward" class="dpad-btn rounded-2xl flex flex-col items-center justify-center text-amber-200 font-black text-lg">
+          <span>▲</span>
+          <span class="text-[10px]">前進</span>
+        </button>
+        <div></div>
+
+        <button type="button" id="ctrl-left" class="dpad-btn rounded-2xl flex flex-col items-center justify-center text-amber-200 font-black text-lg">
+          <span>↺</span>
+          <span class="text-[10px]">左轉</span>
+        </button>
+        <div class="rounded-2xl bg-slate-950/70 border border-slate-700/70 flex items-center justify-center text-[10px] text-slate-400 font-bold text-center leading-tight">
+          滑動<br>轉視角
+        </div>
+        <button type="button" id="ctrl-right" class="dpad-btn rounded-2xl flex flex-col items-center justify-center text-amber-200 font-black text-lg">
+          <span>↻</span>
+          <span class="text-[10px]">右轉</span>
+        </button>
+
+        <div></div>
+        <button type="button" id="ctrl-backward" class="dpad-btn rounded-2xl flex flex-col items-center justify-center text-amber-200 font-black text-lg">
+          <span>▼</span>
+          <span class="text-[10px]">後退</span>
+        </button>
+        <div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       4. 老師大螢幕即時監控儀表板 (Teacher Monitor Dashboard)
+       ===================================================================== -->
+  <div id="teacher-dashboard" class="hidden fixed inset-0 z-30 bg-slate-950/95 overflow-y-auto p-4 md:p-6">
+    <div class="max-w-7xl mx-auto space-y-5">
+      <!-- 頂部控制列 -->
+      <div class="bg-slate-900 border-2 border-amber-400 rounded-3xl p-4 md:p-5 flex flex-wrap items-center justify-between gap-3 shadow-2xl">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-3 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-xs">🖥️ 老師大螢幕監控模式</span>
+            <span id="teacher-room-badge" class="px-3 py-0.5 rounded-full bg-sky-900 text-sky-200 border border-sky-400/50 font-black text-xs">房號：403</span>
+            <span id="teacher-mqtt-status" class="px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-500/40 font-bold text-xs">🟢 連線中</span>
+          </div>
+          <h1 class="text-xl md:text-3xl font-black text-amber-300 mt-1">
+            🏰 3D 地下城迷宮競速尋寶 — 全班即時戰況
+          </h1>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button type="button" onclick="openTeacherPreview()" class="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-black text-xs md:text-sm shadow cursor-pointer">
+            📚 查看 25 題題庫
+          </button>
+          <button type="button" onclick="teacherResetMatch()" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs md:text-sm shadow cursor-pointer">
+            🔄 重置本局比賽
+          </button>
+          <button type="button" onclick="location.reload()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs md:text-sm cursor-pointer">
+            🚪 返回大廳
+          </button>
+        </div>
+      </div>
+
+      <!-- 中間：傳說寶藏前三名英雄榜 + 掃碼加入 QR -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-9 bg-gradient-to-br from-amber-950/70 via-slate-900 to-slate-900 border-2 border-yellow-400/80 rounded-3xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg md:text-2xl font-black text-yellow-300">🏆 傳說寶藏前三名英雄榜（最先穿越三層迷宮奪寶）</h2>
+            <span id="teacher-finished-count" class="text-xs font-black px-3 py-1 rounded-full bg-yellow-400/20 text-yellow-200 border border-yellow-400/40">
+              已通關：0 人
+            </span>
+          </div>
+          <div id="teacher-podium-grid" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <!-- 動態渲染第 1、2、3 名頒獎台卡片 -->
+          </div>
+        </div>
+
+        <!-- 教室投影快速掃碼框 -->
+        <div class="lg:col-span-3 bg-white text-slate-900 rounded-3xl p-4 flex flex-col items-center justify-center text-center shadow-xl border-2 border-amber-300">
+          <span class="text-xs font-black text-sky-700 bg-sky-100 px-3 py-0.5 rounded-full mb-2">📱 遲到/補登掃碼加入</span>
+          <div id="teacher-qrcode" class="p-2 bg-slate-50 rounded-xl border border-slate-200"></div>
+          <p class="text-xs font-black text-slate-700 mt-2">房號：<span id="teacher-qr-room" class="text-sky-600">403</span></p>
+        </div>
+      </div>
+
+      <!-- 下方：全班探險即時進度列表 + 全班易錯題目統計 -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- 全班學生探險進度 (7欄) -->
+        <div class="lg:col-span-7 bg-slate-900 border-2 border-slate-700 rounded-3xl p-5 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-lg md:text-xl font-black text-emerald-300">🧭 全班學生即時探險進度</h2>
+            <span id="teacher-online-count" class="text-xs font-black px-3 py-1 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+              在線探險家：0 人
+            </span>
+          </div>
+          <div id="teacher-student-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[380px] overflow-y-auto pr-1">
+            <div class="col-span-full text-center text-slate-400 py-8 text-sm">
+              等待學生掃描 QR Code 或輸入房號加入迷宮尋寶...
+            </div>
+          </div>
+        </div>
+
+        <!-- 全班易錯題目統計 + 課堂即時對話紀錄 (5欄) -->
+        <div class="lg:col-span-5 space-y-5">
+          <div class="bg-slate-900 border-2 border-sky-500/60 rounded-3xl p-4 shadow-xl">
+            <h2 class="text-base md:text-lg font-black text-sky-300 mb-2">💬 課堂探險即時對話動態</h2>
+            <div id="teacher-chat-feed" class="h-32 overflow-y-auto space-y-1.5 text-xs pr-1 bg-slate-950/80 rounded-2xl p-2.5 border border-slate-800">
+              <div class="text-slate-400">尚無對話訊息，學生在迷宮中發送的對話會同步顯示於此...</div>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 border-2 border-rose-500/60 rounded-3xl p-4 shadow-xl">
+            <h2 class="text-base md:text-lg font-black text-rose-300 mb-2">📊 全班易錯題目統計（即時弱點分析）</h2>
+            <div id="teacher-wrong-stats" class="space-y-2 max-h-[210px] overflow-y-auto pr-1 text-xs md:text-sm">
+              <div class="text-center text-slate-400 py-6">
+                尚無答錯紀錄，學生開始打怪答題後將自動統計易錯題！
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       5. 戰鬥答題彈窗 (遇到怪物、鑰匙守衛或傳說寶箱時彈出)
+       ===================================================================== -->
+  <div id="battle-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 md:p-6 backdrop-blur-sm">
+    <div id="battle-card" class="bg-slate-900 border-4 border-amber-400 rounded-3xl p-5 md:p-7 max-w-2xl w-full shadow-2xl relative max-h-[92dvh] overflow-y-auto">
+      <!-- 頂部怪物 / 寶箱資訊列 -->
+      <div class="flex items-center justify-between gap-3 bg-slate-950/90 border border-slate-700 rounded-2xl p-3 mb-4">
+        <div class="flex items-center gap-3">
+          <div id="battle-enemy-icon" class="w-14 h-14 rounded-2xl bg-amber-500/20 border-2 border-amber-400 flex items-center justify-center text-3xl shrink-0">
+            👾
+          </div>
+          <div>
+            <span id="battle-enemy-tag" class="inline-block px-2.5 py-0.5 rounded-full bg-rose-600 text-white font-black text-[11px] mb-0.5">
+              第 1 層・迷宮守衛
+            </span>
+            <h3 id="battle-enemy-name" class="text-lg md:text-xl font-black text-amber-300">
+              電路史萊姆
+            </h3>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-[11px] text-slate-400 font-bold">極速獎勵門檻</div>
+          <div class="text-xs md:text-sm font-black text-sky-300">⚡ 5秒內答對掉寶！</div>
+        </div>
+      </div>
+
+      <!-- 自然題目區 -->
+      <div class="bg-slate-950 border-2 border-amber-500/40 rounded-2xl p-4 mb-4">
+        <div id="battle-q-number" class="text-xs font-black text-amber-400 mb-1">⚡ 國小四上自然・好玩的電路</div>
+        <div id="battle-question" class="text-base md:text-xl font-black text-white leading-snug">
+          題目載入中...
+        </div>
+      </div>
+
+      <!-- 四選一選項按鈕 -->
+      <div id="battle-options" class="grid grid-cols-1 gap-2.5">
+        <!-- 動態生成選項 -->
+      </div>
+
+      <!-- 作答結果與解析區 -->
+      <div id="battle-feedback" class="hidden rounded-2xl p-3.5 text-xs md:text-sm font-bold leading-relaxed mt-3.5"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       6. 老師題庫預覽彈窗 (25 題完整題庫、標準答案與觀念解析)
+       ===================================================================== -->
+  <div id="teacher-preview-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 md:p-6 backdrop-blur-sm">
+    <div class="bg-slate-900 border-4 border-sky-400 rounded-3xl p-5 md:p-7 max-w-4xl w-full shadow-2xl max-h-[90dvh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-4">
+        <div>
+          <span class="text-xs font-black bg-sky-400 text-slate-950 px-2.5 py-0.5 rounded-full">教師備課與核對專用</span>
+          <h2 class="text-lg md:text-2xl font-black text-sky-300 mt-1">📚 國小四上自然《好玩的電路》完整 25 題題庫與解析</h2>
+        </div>
+        <button type="button" onclick="closeTeacherPreview()" class="w-10 h-10 rounded-full bg-slate-800 hover:bg-slate-700 text-white font-black text-lg cursor-pointer">✕</button>
+      </div>
+      <div id="teacher-preview-list" class="overflow-y-auto space-y-3 pr-2 flex-1 text-sm">
+        <!-- 動態填入 25 題 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       7. 通關奪寶勝利結算畫面
+       ===================================================================== -->
+  <div id="victory-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md">
+    <div class="bg-gradient-to-b from-amber-900 via-slate-900 to-slate-950 border-4 border-yellow-400 rounded-3xl p-6 md:p-8 max-w-xl w-full text-center shadow-2xl glow-gold">
+      <div class="text-6xl md:text-7xl mb-2">👑</div>
+      <span id="victory-rank-badge" class="inline-block px-4 py-1 rounded-full bg-yellow-400 text-slate-950 font-black text-xs md:text-sm mb-2">
+        🎉 恭喜奪得法老王傳說大寶箱！
+      </span>
+      <h2 id="victory-title" class="text-2xl md:text-4xl font-black text-yellow-300 mb-2">
+        地下城傳說尋寶王
+      </h2>
+      <p class="text-amber-100 text-xs md:text-sm mb-5 leading-relaxed">
+        你成功穿越了「火把石窟、水晶礦脈、法老黃金深淵」三層大型 3D 迷宮，並運用《好玩的電路》自然知識擊敗所有守衛！
+      </p>
+
+      <div class="grid grid-cols-3 gap-2.5 bg-slate-950/85 border border-amber-400/40 rounded-2xl p-3.5 mb-6">
+        <div>
+          <div class="text-xs text-slate-400 font-bold">通關耗時</div>
+          <div id="win-stat-time" class="text-base md:text-xl font-black text-emerald-300 mt-0.5">08:24</div>
+        </div>
+        <div>
+          <div class="text-xs text-slate-400 font-bold">擊敗怪物</div>
+          <div id="win-stat-kills" class="text-base md:text-xl font-black text-amber-300 mt-0.5">14 隻</div>
+        </div>
+        <div>
+          <div class="text-xs text-slate-400 font-bold">自然答對率</div>
+          <div id="win-stat-acc" class="text-base md:text-xl font-black text-sky-300 mt-0.5">95%</div>
+        </div>
+      </div>
+
+      <button type="button" onclick="location.reload()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-lg shadow-lg active:scale-98 transition cursor-pointer">
+        🔄 返回大廳再次挑戰
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       8. JavaScript 完整程式：25 題題庫、三層迷宮生成、Three.js 3D 渲染、MQTT 連線
+       ===================================================================== -->
+  <script>
+    /**
+     * =====================================================================
+     * 一、國小四上康軒自然第四單元《好玩的電路》完整 25 題題庫與標準答案解析
+     * =====================================================================
+     */
+    const QUIZ_BANK = [
+      {
+        id: 1,
+        q: "手電筒的構造，哪一項是錯的？",
+        opts: ["打開開關時，金屬片互相接觸，並連接燈泡的螺紋金屬體，形成通路", "燈泡的接點不會連接到電池的正極或負極", "塑膠材質的開關，可以避免觸電", "手電筒是利用開關使金屬片移動，來控制手電筒的通路或斷路"],
+        ans: 1,
+        exp: "手電筒構造中，燈泡底部的接點與螺紋金屬體分別連接電池的正、負極（經由金屬片與彈簧導通），才能形成通路讓燈泡發亮。"
+      },
+      {
+        id: 2,
+        q: "乾電池平的那端，用什麼符號？",
+        opts: ["S", "－", "＋", "N"],
+        ans: 1,
+        exp: "乾電池平的一端標示為「－」（負極），凸起的一端則標示為「＋」（正極）。"
+      },
+      {
+        id: 3,
+        q: "電線的表面包著塑膠皮，為什麼？",
+        opts: ["避免觸電", "美觀", "標示價格", "標示正極、負極"],
+        ans: 0,
+        exp: "電線外層包覆塑膠皮（不良導體），主要功用是絕緣、防止觸電並避免電線相碰造成短路。"
+      },
+      {
+        id: 4,
+        q: "何者敘述正確？",
+        opts: ["電池串聯時，燈泡會比較亮", "電池並聯時的燈泡亮度，較電池串聯時的燈泡亮度還亮", "電池並聯時，其中一個電池沒有接好，燈泡就不會發亮", "用電線連接電池，讓電池正極連接另一個電池的正極，負極連接負極，所形成的通路稱為電池串聯"],
+        ans: 0,
+        exp: "兩個電池串聯時電壓增加，因此燈泡會比並聯（或單顆電池）明顯更亮！"
+      },
+      {
+        id: 5,
+        q: "想要使燈泡更亮，他可以怎麼做？",
+        opts: ["將電池串聯", "將電池並聯", "將電池用紙包起來", "電池不論是用哪一種接法，燈泡亮度都會維持不變"],
+        ans: 0,
+        exp: "將兩個電池正極接負極進行「電池串聯」，可以增加電力，讓小燈泡變得更亮。"
+      },
+      {
+        id: 6,
+        q: "在電路中接上一個硬幣後，燈泡還是會發亮，可見硬幣具有什麼特性？",
+        opts: ["導電性", "熱傳導性", "磁性", "彈性"],
+        ans: 0,
+        exp: "硬幣為金屬製品，接在電路中能讓燈泡發亮，表示硬幣具有良好的「導電性」（屬於良導體）。"
+      },
+      {
+        id: 7,
+        q: "下列哪一個敘述是錯誤的？",
+        opts: ["使用並聯的方式連接電池，可以讓電力更持久", "兩個電池並聯和一個電池的亮度相同", "電池並聯與電池串聯時燈泡的亮度都一樣", "電池串聯時，其中一個電池沒接好，燈泡就不會亮"],
+        ans: 2,
+        exp: "電池串聯時的燈泡亮度會比電池並聯時更亮，並不是兩種接法亮度都一樣。"
+      },
+      {
+        id: 8,
+        q: "一個自製創意燈籠「會發光，燈罩還會旋轉」，裡面可能沒有下列哪一種物品？",
+        opts: ["小馬達", "喇叭", "電線", "電池"],
+        ans: 1,
+        exp: "燈籠會發光代表有「燈泡」，燈罩會旋轉代表有「小馬達」，兩者皆需要「電池」與「電線」供電，題目中未提到發出聲音，因此沒有「喇叭」。"
+      },
+      {
+        id: 9,
+        q: "「電池串聯」是怎樣的接法？",
+        opts: ["只有一個電池，連接在一個燈泡上", "兩個以上的電池，將一個電池的正極與另一個電池的負極相接", "兩個以上的電池，正極與正極相接，負極與負極相接", "將兩個以上的燈泡串接在一起"],
+        ans: 1,
+        exp: "電池串聯是將兩個以上的電池，把前一個電池的正極（＋）與下一個電池的負極（－）相連接。"
+      },
+      {
+        id: 10,
+        q: "手電筒不能發亮的原因，哪個是不可能的？",
+        opts: ["燈泡壞了", "電池沒電了", "電池裝反了", "電池是全新的"],
+        ans: 3,
+        exp: "電池是全新的代表電力充足，並不是手電筒不亮的原因；燈泡壞掉、電池沒電或電池正負極裝反才可能導致不亮。"
+      },
+      {
+        id: 11,
+        q: "在通路中連接「電的良導體」，會出現什麼情況？",
+        opts: ["電流被中斷", "燈泡無法亮起", "通路維持正常運作", "燈泡會燒毀"],
+        ans: 2,
+        exp: "電的良導體（例如銅線、迴紋針、硬幣）容易讓電流通過，接在通路中會讓電流順利循環，使電路維持正常運作。"
+      },
+      {
+        id: 12,
+        q: "關於利用迴紋針製作簡易開關，何者錯誤？",
+        opts: ["開關完成後，用手壓緊電池，燈泡便會發亮", "要準備的物品有電池、電池座、電線、燈泡、燈泡座、迴紋針、厚紙板", "利用迴紋針作為開關，是因為迴紋針是可以導電的物品", "可以用長尾夾來代替迴紋針"],
+        ans: 0,
+        exp: "自製簡易開關完成後，應該用「手指按壓迴紋針」使其接觸另一支迴紋針形成通路讓燈泡發亮，而不是用手壓緊電池。"
+      },
+      {
+        id: 13,
+        q: "將手電筒的開關撥到「ON」時，手電筒會如何？",
+        opts: ["開關打開，電路是通路", "開關關閉，電路是斷路", "開關打開，電路是斷路", "開關關閉，電路是通路"],
+        ans: 0,
+        exp: "開關撥到「ON」代表開啟電源，此時內部金屬片接通，電路形成「通路」，燈泡會發亮。"
+      },
+      {
+        id: 14,
+        q: "燈泡數量相同，電池連接的方式從並聯變成串聯，燈泡會怎麼變化？",
+        opts: ["燈泡變更亮", "燈泡變暗", "燈泡不會亮", "燈泡會爆炸"],
+        ans: 0,
+        exp: "在燈泡數量相同的情況下，電池從並聯改為串聯時電壓增加，燈泡會變得更亮。"
+      },
+      {
+        id: 15,
+        q: "手電筒的開關通常由塑膠製成，這是為了什麼？",
+        opts: ["減少手電筒的重量", "美化手電筒的外觀", "增加手電筒的耐用性", "隔絕手和電路，避免使用時觸電"],
+        ans: 3,
+        exp: "塑膠是不良導體，手電筒開關上的塑膠外殼能隔絕手與內部金屬電路，避免使用時發生觸電。"
+      },
+      {
+        id: 16,
+        q: "下列哪種物品可以導電？",
+        opts: ["書", "橡皮擦", "塑膠尺", "長尾夾"],
+        ans: 3,
+        exp: "長尾夾是金屬製品，容易讓電流通過（可以導電）；書、橡皮擦與塑膠尺都是不良導體。"
+      },
+      {
+        id: 17,
+        q: "哪一項不是「電池並聯」的正確描述？",
+        opts: ["由兩個電池的正極連接負極、負極連接正極", "電力可以持續比較久", "兩個電池並聯連接一個燈泡，與一個電池連接一個燈泡，亮度差不多", "電池並聯時，兩個電池的正極連接正極、負極連接負極"],
+        ans: 0,
+        exp: "「正極連接負極、負極連接正極」是「電池串聯」的接法；電池並聯則是將正極與正極相接、負極與負極相接。"
+      },
+      {
+        id: 18,
+        q: "將手電筒的開關撥到「OFF」時，手電筒會如何？",
+        opts: ["開關打開，電路是通路", "開關打開，電路是斷路", "開關關閉，電路是通路", "開關關閉，電路是斷路"],
+        ans: 3,
+        exp: "開關撥到「OFF」代表關閉電源，此時內部金屬片分開，電路形成「斷路」，燈泡不會發亮。"
+      },
+      {
+        id: 19,
+        q: "什麼是「通路」？",
+        opts: ["電路連接成功，燈泡亮了", "電路中沒有使用電線的連接方式", "連接方法錯誤，燈泡沒亮", "電路中有沒有電池都沒關係"],
+        ans: 0,
+        exp: "當電池、電線與燈泡正確連接成封閉迴路時稱為「通路」，電流順利通過使燈泡發亮。"
+      },
+      {
+        id: 20,
+        q: "有關電路中物品的構造，哪個敘述是正確？",
+        opts: ["電線內部是塑膠，外部是銅線", "燈泡的燈絲兩端都連接在螺紋金屬體上", "電池平的一端是正極，凸起的一端是負極", "當電流經過燈泡中的燈絲，燈絲便會發光"],
+        ans: 3,
+        exp: "當電流順利流經燈泡內部的燈絲時，燈絲便會發光發熱；電線內部為銅線、外層為塑膠皮，燈絲兩端分別接在螺紋金屬殼與底部接點，電池凸起端為正極。"
+      },
+      {
+        id: 21,
+        q: "生活中有些物品無法讓電流通過，稱為「不良導體」，以下何者屬於不良導體？",
+        opts: ["鐵絲", "紙杯", "鋁罐", "銅片"],
+        ans: 1,
+        exp: "紙杯不容易讓電流通過，接在電路中無法點亮燈泡，因此紙杯屬於「不良導體」。"
+      },
+      {
+        id: 22,
+        q: "關於「乾電池」的構造，下列敘述何者正確？",
+        opts: ["凸起的一端是正極，平的一端是負極", "正極用「－」表示，負極用「＋」表示", "電池沒有正、負極之分", "平的一端是正極，凸起的一端是負極"],
+        ans: 0,
+        exp: "觀察圓柱形乾電池的外觀，凸起的一端是「正極（＋）」，平坦的一端則是「負極（－）」。"
+      },
+      {
+        id: 23,
+        q: "電池的連接方式與燈泡亮度有什麼關係？",
+        opts: ["燈泡數量不變，電池並聯時，燈泡會變暗", "燈泡數量不變，電池並聯時，燈泡會變亮", "燈泡數量不變，電池串聯時，燈泡亮度不會改變", "燈泡數量不變，電池並聯時，燈泡亮度不會改變"],
+        ans: 3,
+        exp: "在燈泡數量不變的情況下，兩個電池並聯時電壓與單顆電池相近，因此燈泡亮度不會改變，但電力可以維持更久。"
+      },
+      {
+        id: 24,
+        q: "下列哪種連接方式的燈泡會最亮？",
+        opts: ["串聯3顆電池", "並聯2顆電池", "串聯2顆電池", "並聯3顆電池"],
+        ans: 0,
+        exp: "在燈泡數量相同時，串聯的電池顆數越多、電力越強，因此「串聯 3 顆電池」的燈泡最亮。"
+      },
+      {
+        id: 25,
+        q: "電線、電池和燈泡連接成封閉的迴路，使電流順利通過讓燈泡發亮，這叫作什麼？",
+        opts: ["通路", "開關", "電池並聯", "斷路"],
+        ans: 0,
+        exp: "將電池、電線與燈泡連接成完整封閉迴路，電流順利通過並點亮燈泡的狀態，稱為「通路」。"
+      }
+    ];
+
+    /**
+     * =====================================================================
+     * 二、三層 3D 地下城樓層主題設定 (8~10 分鐘競速尋寶規模)
+     * =====================================================================
+     */
+    const FLOOR_CONFIGS = [
+      {
+        floor: 1,
+        size: 13,
+        name: "第 1 層：火把石窟",
+        badgeText: "🔥 第 1 層：火把石窟",
+        fogColor: 0x1a110a,
+        wallPrimary: "#443020",
+        wallAccent: "#f59e0b",
+        floorPrimary: "#292018",
+        floorAccent: "#1f1711",
+        lightColor: 0xfb923c,
+        monsterCount: 5,
+        keyName: "青銅火把鑰匙",
+        gateName: "石窟封印鐵門",
+        exitName: "水晶礦脈傳送陣",
+        guardian: { name: "火窟鐵甲守衛", icon: "🛡️", color: 0xf97316 },
+        monsters: [
+          { name: "電路史萊姆", icon: "🟢", color: 0x22c55e },
+          { name: "銅線骷髏兵", icon: "💀", color: 0xe2e8f0 }
+        ]
+      },
+      {
+        floor: 2,
+        size: 15,
+        name: "第 2 層：水晶礦脈",
+        badgeText: "💎 第 2 層：水晶礦脈",
+        fogColor: 0x091628,
+        wallPrimary: "#1e3a5f",
+        wallAccent: "#38bdf8",
+        floorPrimary: "#0f233c",
+        floorAccent: "#0b192c",
+        lightColor: 0x38bdf8,
+        monsterCount: 6,
+        keyName: "藍晶秘鑰",
+        gateName: "水晶結界閘門",
+        exitName: "法老深淵傳送陣",
+        guardian: { name: "礦脈晶石巨像", icon: "🗿", color: 0x06b6d4 },
+        monsters: [
+          { name: "水晶石像鬼", icon: "🦇", color: 0x38bdf8 },
+          { name: "藍電幽靈法師", icon: "👻", color: 0xa855f7 }
+        ]
+      },
+      {
+        floor: 3,
+        size: 17,
+        name: "第 3 層：法老黃金深淵",
+        badgeText: "👑 第 3 層：法老黃金深淵",
+        fogColor: 0x1c1405,
+        wallPrimary: "#5c4314",
+        wallAccent: "#facc15",
+        floorPrimary: "#33250b",
+        floorAccent: "#241906",
+        lightColor: 0xfacc15,
+        monsterCount: 7,
+        keyName: "法老太陽神金鑰",
+        gateName: "黃金神殿大門",
+        exitName: "法老王傳說大寶箱",
+        guardian: { name: "深淵斯芬克斯守衛", icon: "🦁", color: 0xfacc15 },
+        monsters: [
+          { name: "黃金木乃伊", icon: "🧟", color: 0xfde047 },
+          { name: "阿努比斯神衛", icon: "🐺", color: 0xf59e0b }
+        ]
+      }
+    ];
+
+    /**
+     * =====================================================================
+     * 三、6 款 3D 探險家披風造型與全局遊戲狀態
+     * =====================================================================
+     */
+    const AVATAR_STYLES = [
+      { id: "amber",   name: "太陽金", icon: "🦁", hex: 0xf59e0b, css: "#f59e0b", bg: "bg-amber-500/25",   text: "text-amber-300" },
+      { id: "sky",     name: "閃電藍", icon: "⚡", hex: 0x0ea5e9, css: "#38bdf8", bg: "bg-sky-500/25",     text: "text-sky-300" },
+      { id: "rose",    name: "烈焰紅", icon: "🔥", hex: 0xf43f5e, css: "#fb7185", bg: "bg-rose-500/25",    text: "text-rose-300" },
+      { id: "emerald", name: "翡翠綠", icon: "🍃", hex: 0x10b981, css: "#34d399", bg: "bg-emerald-500/25", text: "text-emerald-300" },
+      { id: "purple",  name: "星辰紫", icon: "🔮", hex: 0xa855f7, css: "#c084fc", bg: "bg-purple-500/25",  text: "text-purple-300" },
+      { id: "cyan",    name: "冰晶青", icon: "❄️", hex: 0x06b6d4, css: "#22d3ee", bg: "bg-cyan-500/25",    text: "text-cyan-300" }
+    ];
+
+    const state = {
+      role: "student",
+      roomId: "403",
+      playerId: "p_" + Math.random().toString(36).slice(2, 8),
+      playerName: "01 小勇者",
+      avatarId: "amber",
+      started: false,
+      finished: false,
+      floor: 1,
+      hp: 5,
+      maxHp: 5,
+      hasKey: false,
+      gateUnlocked: false,
+      kills: 0,
+      attempts: 0,
+      corrects: 0,
+      elapsedSec: 0,
+      speedBoostUntil: 0,
+      autoBattleCooldownUntil: 0,
+      questionStartTime: 0,
+      activeBattle: null,
+      questionQueue: [],
+      remoteStudents: {},
+      wrongStats: {},
+      chatHistory: [],
+      demoBotsEnabled: false
+    };
+
+    let mqttClient = null;
+    let mqttConnected = false;
+    let timerHandle = null;
+    let broadcastHandle = null;
+    let posBroadcastHandle = null;
+
+    /**
+     * =====================================================================
+     * 四、Web Audio 合成音效引擎（零外部音訊 URL）
+     * =====================================================================
+     */
+    let audioCtx = null;
+    let soundEnabled = true;
+
+    function initAudio() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTone(freq, duration = 0.12, type = "sine", gainVal = 0.14, delay = 0) {
+      if (!soundEnabled) return;
+      initAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    function sfxClick() { playTone(620, 0.07, "triangle", 0.1); }
+    function sfxHit() {
+      playTone(523.25, 0.1, "triangle", 0.16, 0);
+      playTone(659.25, 0.1, "triangle", 0.16, 0.08);
+      playTone(783.99, 0.18, "triangle", 0.18, 0.16);
+    }
+    function sfxWrong() {
+      playTone(220, 0.16, "sawtooth", 0.14, 0);
+      playTone(175, 0.24, "sawtooth", 0.14, 0.14);
+    }
+    function sfxDoor() {
+      playTone(392, 0.12, "sine", 0.15, 0);
+      playTone(523.25, 0.22, "sine", 0.16, 0.11);
+    }
+    function sfxVictory() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+        playTone(f, 0.22, "triangle", 0.18, i * 0.12);
+      });
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById("btn-sound-toggle");
+      if (btn) btn.textContent = soundEnabled ? "🔊 音效開" : "🔇 音效關";
+      if (soundEnabled) sfxClick();
+    }
+
+    /**
+     * =====================================================================
+     * 五、迷宮演算法 (依據「班級房號 + 樓層」確定性種子生成，確保同房號全班路線 100% 一模一樣)
+     * =====================================================================
+     */
+    const CELL_SIZE = 4.0; // 每格 3D 空間大小 4x4 公尺
+    let currentMaze = {
+      size: 13,
+      grid: [],      // 1 = 牆壁, 0 = 通道
+      explored: [],  // true/false 迷霧探索紀錄
+      entities: [],  // 怪物、鑰匙守衛、封印門、傳送陣、傳說寶箱
+      startCell: { gx: 1, gz: 1 },
+      gateCell: null,
+      exitCell: null
+    };
+
+    /**
+     * 將「班級房號 + 樓層」轉為確定性偽隨機數產生器 (Mulberry32)
+     * 確保同房號、同樓層的所有裝置生成 100% 相同的牆壁與通道座標
+     */
+    function createSeededRng(seedStr) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        h ^= seedStr.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return function () {
+        h += 0x6D2B79F5;
+        let t = Math.imul(h ^ (h >>> 15), 1 | h);
+        t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function seededShuffle(arr, rng) {
+      const copy = arr.slice();
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function generateFloorMaze(floorNum) {
+      const cfg = FLOOR_CONFIGS[floorNum - 1];
+      const N = cfg.size; // 奇數 13, 15, 17
+      const roomKey = (state.roomId || "403").trim().toUpperCase();
+      const rng = createSeededRng(`WHES0402_MAZE_${roomKey}_FLOOR_${floorNum}`);
+
+      const grid = Array.from({ length: N }, () => Array(N).fill(1));
+      const explored = Array.from({ length: N }, () => Array(N).fill(false));
+
+      // 1. 深度優先挖掘標準完美迷宮（使用同房號確定性種子）
+      function carve(cx, cz) {
+        grid[cz][cx] = 0;
+        const dirs = seededShuffle(
+          [[0, -2], [2, 0], [0, 2], [-2, 0]],
+          rng
+        );
+
+        for (const [dx, dz] of dirs) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (nx > 0 && nx < N - 1 && nz > 0 && nz < N - 1 && grid[nz][nx] === 1) {
+            grid[cz + dz / 2][cx + dx / 2] = 0;
+            carve(nx, nz);
+          }
+        }
+      }
+      carve(1, 1);
+
+      // 2. 適度打通幾面內牆形成探險迴路，減少死胡同折返疲勞（同房號一致）
+      const extraOpenings = Math.floor(N * 0.7);
+      for (let i = 0; i < extraOpenings; i++) {
+        const rx = 2 + Math.floor(rng() * (N - 4));
+        const rz = 2 + Math.floor(rng() * (N - 4));
+        if (grid[rz][rx] === 1) {
+          const horiz = grid[rz][rx - 1] === 0 && grid[rz][rx + 1] === 0 && grid[rz - 1][rx] === 1 && grid[rz + 1][rx] === 1;
+          const vert = grid[rz - 1][rx] === 0 && grid[rz + 1][rx] === 0 && grid[rz][rx - 1] === 1 && grid[rz][rx + 1] === 1;
+          if (horiz || vert) grid[rz][rx] = 0;
+        }
+      }
+
+      // 3. 規劃終點室 (右下角區域) 與入口封印門
+      const exitCell = { gx: N - 2, gz: N - 2 };
+      grid[exitCell.gz][exitCell.gx] = 0;
+
+      // 尋找通往終點室的必經鄰近格作為「封印鐵門」，另一側則打通成小房間
+      let gateCell = { gx: N - 3, gz: N - 2 };
+      if (grid[N - 2][N - 3] === 0 && grid[N - 3][N - 2] === 0) {
+        // 若兩側都通，封住其中一側讓另一側成為唯一鐵門入口
+        grid[N - 3][N - 2] = 1;
+        gateCell = { gx: N - 3, gz: N - 2 };
+      } else if (grid[N - 2][N - 3] === 0) {
+        gateCell = { gx: N - 3, gz: N - 2 };
+      } else {
+        grid[N - 3][N - 2] = 0;
+        gateCell = { gx: N - 2, gz: N - 3 };
+      }
+
+      // 4. 收集所有可用通道格（排除出生點周圍、鐵門與終點）
+      let freeCells = [];
+      for (let z = 1; z < N - 1; z++) {
+        for (let x = 1; x < N - 1; x++) {
+          if (grid[z][x] !== 0) continue;
+          if (Math.abs(x - 1) + Math.abs(z - 1) <= 2) continue;
+          if ((x === exitCell.gx && z === exitCell.gz) || (x === gateCell.gx && z === gateCell.gz)) continue;
+          freeCells.push({ gx: x, gz: z });
+        }
+      }
+      freeCells = seededShuffle(freeCells, rng);
+
+      const entities = [];
+
+      // 放置「鑰匙守衛 (Key Guardian)」在離起點較遠的位置
+      freeCells.sort((a, b) => (b.gx + b.gz) - (a.gx + a.gz));
+      const guardianCell = freeCells.shift() || { gx: 1, gz: N - 2 };
+      entities.push({
+        id: "guardian_" + floorNum,
+        type: "guardian",
+        gx: guardianCell.gx,
+        gz: guardianCell.gz,
+        name: cfg.guardian.name,
+        icon: cfg.guardian.icon,
+        color: cfg.guardian.color,
+        defeated: false,
+        mesh: null
+      });
+
+      // 重新以同種子打亂剩餘空格並放置一般怪物
+      freeCells = seededShuffle(freeCells, rng);
+      const mCount = Math.min(cfg.monsterCount, freeCells.length);
+      for (let i = 0; i < mCount; i++) {
+        const cell = freeCells[i];
+        const mTpl = cfg.monsters[i % cfg.monsters.length];
+        entities.push({
+          id: `mon_${floorNum}_${i}`,
+          type: "monster",
+          gx: cell.gx,
+          gz: cell.gz,
+          name: mTpl.name,
+          icon: mTpl.icon,
+          color: mTpl.color,
+          defeated: false,
+          mesh: null
+        });
+      }
+
+      // 放置封印鐵門
+      entities.push({
+        id: "gate_" + floorNum,
+        type: "gate",
+        gx: gateCell.gx,
+        gz: gateCell.gz,
+        name: cfg.gateName,
+        icon: "🚪",
+        color: 0xf97316,
+        defeated: false,
+        mesh: null
+      });
+
+      // 放置樓層傳送陣（1、2 層）或傳說大寶箱（第 3 層）
+      const isFinalFloor = floorNum === 3;
+      entities.push({
+        id: isFinalFloor ? "legendary_treasure" : `portal_${floorNum}`,
+        type: isFinalFloor ? "treasure" : "portal",
+        gx: exitCell.gx,
+        gz: exitCell.gz,
+        name: cfg.exitName,
+        icon: isFinalFloor ? "👑" : "🌀",
+        color: isFinalFloor ? 0xfacc15 : 0x10b981,
+        defeated: false,
+        mesh: null
+      });
+
+      currentMaze = {
+        size: N,
+        grid,
+        explored,
+        entities,
+        startCell: { gx: 1, gz: 1 },
+        gateCell,
+        exitCell
+      };
+    }
+
+    /**
+     * =====================================================================
+     * 六、Three.js 3D 地下城場景建構與程式化材質
+     * =====================================================================
+     */
+    let scene, camera, renderer, raycaster, mouseVec;
+    let levelGroup = null;
+    let dynamicLights = [];
+    let floatingParticles = null;
+    let clickableMeshes = [];
+    let classmateAvatars = {}; // playerId -> { group, targetPos, targetYaw, floor, bubbleSprite, bubbleExpireAt, name, colorHex }
+    let demoBots = [];         // 本地模擬同層同學巡邏清單
+    let firstPersonRig = null; // 第一人稱玩家自己的雙手、披風袖擺與黃金提燈
+
+    const player3D = {
+      pos: new THREE.Vector3(CELL_SIZE, 1.85, CELL_SIZE),
+      yaw: Math.PI, // 初始朝向 +Z 或 +X 開放通路
+      pitch: 0,
+      walkPhase: 0
+    };
+
+    const moveInput = { forward: false, backward: false, left: false, right: false };
+
+    function createStoneWallTexture(primaryHex, accentHex) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = primaryHex;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // 岩石顆粒雜訊
+      for (let i = 0; i < 1800; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.18)";
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+      }
+
+      // 石磚砌縫
+      ctx.strokeStyle = "rgba(0,0,0,0.45)";
+      ctx.lineWidth = 4;
+      for (let r = 0; r < 4; r++) {
+        const y = r * 64;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(256, y);
+        ctx.stroke();
+        const off = (r % 2) * 64;
+        for (let c = 0; c <= 2; c++) {
+          const x = (c * 128 + off) % 256;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, y + 64);
+          ctx.stroke();
+        }
+      }
+
+      // 符文發光裝飾線
+      ctx.fillStyle = accentHex;
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(0, 12, 256, 8);
+      ctx.fillRect(0, 236, 256, 8);
+      ctx.globalAlpha = 1.0;
+
+      const tex = new THREE.CanvasTexture(canvas);
+      return tex;
+    }
+
+    function createDungeonFloorTexture(c1, c2) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext("2d");
+
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 0, 256, 256);
+
+      const step = 64;
+      for (let y = 0; y < 4; y++) {
+        for (let x = 0; x < 4; x++) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? c1 : c2;
+          ctx.fillRect(x * step + 2, y * step + 2, step - 4, step - 4);
+        }
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(8, 8);
+      return tex;
+    }
+
+    function initThreeEngine() {
+      const container = document.getElementById("canvas-container");
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0f0a06);
+      scene.fog = new THREE.FogExp2(0x1a110a, 0.048);
+
+      camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.1, 80);
+      camera.rotation.order = "YXZ";
+
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      renderer.domElement.id = "threeCanvas";
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      container.appendChild(renderer.domElement);
+
+      raycaster = new THREE.Raycaster();
+      mouseVec = new THREE.Vector2();
+
+      // 基礎環境光
+      const hemi = new THREE.HemisphereLight(0xfff7ed, 0x1e293b, 0.9);
+      scene.add(hemi);
+
+      // 玩家隨身探險提燈光源 (照亮前方迷宮通道)
+      const playerLight = new THREE.PointLight(0xffedd5, 1.15, 16);
+      camera.add(playerLight);
+
+      // 建立第一人稱視野下方的「自己披風衣袖與黃金探險提燈」
+      buildFirstPersonSelfEquip();
+      scene.add(camera);
+
+      // 飄浮微塵粒子
+      const pGeo = new THREE.BufferGeometry();
+      const pCnt = 180;
+      const pPos = new Float32Array(pCnt * 3);
+      for (let i = 0; i < pCnt * 3; i += 3) {
+        pPos[i] = Math.random() * 68;
+        pPos[i + 1] = 0.4 + Math.random() * 3.4;
+        pPos[i + 2] = Math.random() * 68;
+      }
+      pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3));
+      const pMat = new THREE.PointsMaterial({ color: 0xfde047, size: 0.07, transparent: true, opacity: 0.7 });
+      floatingParticles = new THREE.Points(pGeo, pMat);
+      scene.add(floatingParticles);
+
+      window.addEventListener("resize", () => {
+        if (!camera || !renderer) return;
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+    }
+
+    /**
+     * 建立玩家第一人稱視角下方可見的「自選披風袖口、雙手與黃金探險提燈」
+     */
+    function buildFirstPersonSelfEquip() {
+      if (firstPersonRig && firstPersonRig.group) {
+        camera.remove(firstPersonRig.group);
+      }
+      const av = AVATAR_STYLES.find(a => a.id === state.avatarId) || AVATAR_STYLES[0];
+      const rig = new THREE.Group();
+
+      const cloakMat = new THREE.MeshStandardMaterial({ color: av.hex, roughness: 0.35, metalness: 0.25 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.22, metalness: 0.85 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.48 });
+
+      // 左側：自選披風垂擺與左手護腕
+      const leftSide = new THREE.Group();
+      leftSide.position.set(-0.56, -0.48, -0.78);
+      const cloakDrape = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.55, 0.08), cloakMat);
+      cloakDrape.rotation.set(0.25, 0.42, -0.18);
+      const cloakTrim = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 0.09), goldMat);
+      cloakTrim.position.set(0, 0.24, 0);
+      cloakTrim.rotation.set(0.25, 0.42, -0.18);
+      const leftHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 14), skinMat);
+      leftHand.position.set(0.08, 0.08, -0.08);
+      leftSide.add(cloakDrape, cloakTrim, leftHand);
+      rig.add(leftSide);
+
+      // 右側：右手披風袖口 + 握持黃金探險提燈
+      const rightSide = new THREE.Group();
+      rightSide.position.set(0.54, -0.44, -0.76);
+      const rightSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.36, 14), cloakMat);
+      rightSleeve.rotation.set(1.15, 0, 0.25);
+      rightSleeve.position.set(0.06, -0.08, 0.12);
+
+      const rightHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 14), skinMat);
+      rightHand.position.set(0, 0.02, -0.05);
+
+      const lantern = new THREE.Group();
+      lantern.position.set(-0.02, 0.14, -0.14);
+      const lTop = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.09, 8), goldMat);
+      lTop.position.y = 0.11;
+      const lBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.04, 8), goldMat);
+      lBottom.position.y = -0.11;
+      // 提燈四根金柱
+      [[-0.07, -0.07], [0.07, -0.07], [-0.07, 0.07], [0.07, 0.07]].forEach(([px, pz]) => {
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 6), goldMat);
+        bar.position.set(px, 0, pz);
+        lantern.add(bar);
+      });
+      const coreMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const lanternCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), coreMat);
+      lantern.add(lTop, lBottom, lanternCore);
+
+      rightSide.add(rightSleeve, rightHand, lantern);
+      rig.add(rightSide);
+
+      camera.add(rig);
+      firstPersonRig = { group: rig, leftSide, rightSide, lantern, lanternCore, coreMat };
+    }
+
+    /**
+     * 打造 9 種精緻多組件立體 3D 怪物與鑰匙守衛模型
+     */
+    function buildDetailedMonster3D(ent, parentGroup) {
+      const isBoss = ent.type === "guardian";
+      const scale = isBoss ? 1.22 : 1.0;
+
+      // 1. 底座雙層發光魔法陣 (外環 + 內環)
+      const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.68 * scale, 0.96 * scale, 28),
+        new THREE.MeshBasicMaterial({ color: ent.color, side: THREE.DoubleSide })
+      );
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.position.y = 0.04;
+      parentGroup.add(outerRing);
+
+      const innerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.35 * scale, 0.48 * scale, 20),
+        new THREE.MeshBasicMaterial({ color: isBoss ? 0xfef08a : 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+      );
+      innerRing.rotation.x = -Math.PI / 2;
+      innerRing.position.y = 0.05;
+      parentGroup.add(innerRing);
+
+      // 怪物專屬立體主體容器
+      const rig = new THREE.Group();
+      rig.scale.set(scale, scale, scale);
+      parentGroup.add(rig);
+
+      const parts = { rig, outerRing, innerRing, isBoss };
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0x854d0e, emissiveIntensity: 0.25, metalness: 0.85, roughness: 0.22 });
+      const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.78, roughness: 0.32 });
+      const boneMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45 });
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0xd97706, emissive: 0x92400e, emissiveIntensity: 0.3, metalness: 0.85, roughness: 0.25 });
+
+      if (ent.name === "電路史萊姆") {
+        // 半透明果凍外殼 + 內部發光電路核心 + 大眼與閃電天線
+        const jellyMat = new THREE.MeshStandardMaterial({
+          color: 0x22c55e,
+          emissive: 0x15803d,
+          emissiveIntensity: 0.35,
+          roughness: 0.15,
+          transparent: true,
+          opacity: 0.78
+        });
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.76, 24, 20), jellyMat);
+        body.scale.set(1.12, 0.88, 1.12);
+        body.position.y = 0.72;
+        rig.add(body);
+        parts.body = body;
+
+        // 底部彈性果凍裙邊
+        const skirt = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.14, 10, 24), jellyMat);
+        skirt.rotation.x = Math.PI / 2;
+        skirt.position.y = 0.16;
+        rig.add(skirt);
+
+        // 內部發光電路核心與能量環
+        const core = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.28, 0),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        core.position.y = 0.75;
+        rig.add(core);
+        parts.core = core;
+
+        const circuitRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.42, 0.03, 8, 20),
+          new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+        );
+        circuitRing.rotation.x = Math.PI / 3;
+        circuitRing.position.y = 0.75;
+        rig.add(circuitRing);
+        parts.ring = circuitRing;
+
+        // 可愛大眼睛與高光瞳孔
+        const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+        const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+        [-0.26, 0.26].forEach(ex => {
+          const ew = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 14), eyeWhiteMat);
+          ew.position.set(ex, 0.82, 0.68);
+          const ep = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), pupilMat);
+          ep.position.set(ex, 0.82, 0.79);
+          rig.add(ew, ep);
+        });
+
+        // 頭頂閃電天線觸角
+        const antBase = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.36, 8), goldMat);
+        antBase.position.set(0, 1.48, 0);
+        const antOrb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        antOrb.position.set(0, 1.7, 0);
+        rig.add(antBase, antOrb);
+      } else if (ent.name === "銅線骷髏兵") {
+        // 骷髏頭骨 + 紅光眼窩 + 肋骨胸腔 + 銅線肩甲 + 長矛與圓盾
+        const pelvis = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.2, 0.22, 12), boneMat);
+        pelvis.position.y = 0.68;
+        rig.add(pelvis);
+
+        // 雙腿骨
+        [-0.14, 0.14].forEach(lx => {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.64, 10), boneMat);
+          leg.position.set(lx, 0.34, 0);
+          rig.add(leg);
+        });
+
+        // 脊椎與三層肋骨
+        const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.68, 10), boneMat);
+        spine.position.y = 1.08;
+        rig.add(spine);
+        [0.92, 1.08, 1.24].forEach((ry, idx) => {
+          const rib = new THREE.Mesh(new THREE.TorusGeometry(0.24 + idx * 0.03, 0.035, 8, 18), boneMat);
+          rib.rotation.x = Math.PI / 2;
+          rib.scale.set(1.15, 0.75, 1);
+          rib.position.y = ry;
+          rig.add(rib);
+        });
+
+        // 銅線纏繞雙肩甲
+        [-0.36, 0.36].forEach(sx => {
+          const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 12), copperMat);
+          pauldron.position.set(sx, 1.32, 0);
+          const wire = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 16), goldMat);
+          wire.position.set(sx, 1.32, 0);
+          rig.add(pauldron, wire);
+        });
+
+        // 骷髏頭與下顎
+        const skull = new THREE.Mesh(new THREE.SphereGeometry(0.28, 18, 18), boneMat);
+        skull.position.y = 1.66;
+        const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.24), boneMat);
+        jaw.position.set(0, 1.44, 0.06);
+        rig.add(skull, jaw);
+
+        // 深邃眼窩發紅光
+        const eyeGlow = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+        [-0.1, 0.1].forEach(ex => {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), eyeGlow);
+          eye.position.set(ex, 1.67, 0.24);
+          rig.add(eye);
+        });
+
+        // 右手發光銅線長矛
+        const spearGroup = new THREE.Group();
+        spearGroup.position.set(0.46, 1.15, 0.15);
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.1, 10), copperMat);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.34, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        tip.position.y = 1.15;
+        spearGroup.add(shaft, tip);
+        rig.add(spearGroup);
+        parts.weapon = spearGroup;
+
+        // 左手銅線圓盾
+        const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.07, 18), copperMat);
+        shield.rotation.x = Math.PI / 2;
+        shield.position.set(-0.46, 1.05, 0.22);
+        const boss = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), goldMat);
+        boss.position.set(-0.46, 1.05, 0.27);
+        rig.add(shield, boss);
+      } else if (ent.name === "火窟鐵甲守衛") {
+        // 第 1 層鑰匙守衛：重裝黑鐵與黃金鎧甲 + 雙角騎士頭盔 + 火焰巨斧 + 獅紋重盾
+        [-0.22, 0.22].forEach(lx => {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.76, 12), darkSteelMat);
+          leg.position.set(lx, 0.38, 0);
+          rig.add(leg);
+        });
+
+        const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.36, 0.95, 16), darkSteelMat);
+        chest.position.y = 1.15;
+        const trim = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.05, 8, 20), goldMat);
+        trim.rotation.x = Math.PI / 2;
+        trim.position.y = 1.56;
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+        core.position.set(0, 1.22, 0.42);
+        rig.add(chest, trim, core);
+        parts.core = core;
+
+        // 雙肩巨型尖刺護肩
+        [-0.58, 0.58].forEach((sx, i) => {
+          const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 14), goldMat);
+          shoulder.position.set(sx, 1.52, 0);
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.36, 8), darkSteelMat);
+          spike.position.set(sx * 1.15, 1.76, 0);
+          spike.rotation.z = i === 0 ? 0.45 : -0.45;
+          rig.add(shoulder, spike);
+        });
+
+        // 騎士頭盔與雙角
+        const helmet = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.48, 16), darkSteelMat);
+        helmet.position.y = 1.88;
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.12), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+        visor.position.set(0, 1.88, 0.27);
+        rig.add(helmet, visor);
+
+        [-0.26, 0.26].forEach((hx, i) => {
+          const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.44, 10), goldMat);
+          horn.position.set(hx, 2.18, 0);
+          horn.rotation.z = i === 0 ? 0.45 : -0.45;
+          rig.add(horn);
+        });
+
+        // 右手火焰戰斧
+        const axeGroup = new THREE.Group();
+        axeGroup.position.set(0.68, 1.2, 0.2);
+        const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.0, 10), darkSteelMat);
+        const blade = new THREE.Mesh(
+          new THREE.BoxGeometry(0.55, 0.45, 0.08),
+          new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.65 })
+        );
+        blade.position.set(0.2, 0.72, 0);
+        axeGroup.add(handle, blade);
+        rig.add(axeGroup);
+        parts.weapon = axeGroup;
+
+        // 左手黃金重盾
+        const towerShield = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.72), goldMat);
+        towerShield.rotation.y = Math.PI / 2;
+        towerShield.position.set(-0.62, 1.08, 0.25);
+        rig.add(towerShield);
+      } else if (ent.name === "水晶石像鬼") {
+        // 岩石翅膀展開 + 多面體水晶胸甲 + 尖耳石像鬼頭顱 + 雙爪利刃
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+        const crystalMat = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.55,
+          roughness: 0.18
+        });
+
+        const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), rockMat);
+        torso.position.y = 1.25;
+        const crystalCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), crystalMat);
+        crystalCore.position.set(0, 1.28, 0.34);
+        rig.add(torso, crystalCore);
+        parts.core = crystalCore;
+
+        // 展開的雙翼 (可拍動)
+        const leftWing = new THREE.Group();
+        leftWing.position.set(-0.35, 1.45, -0.15);
+        const lwMesh = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.62, 0.08), crystalMat);
+        lwMesh.position.set(-0.48, 0.15, 0);
+        lwMesh.rotation.z = 0.28;
+        leftWing.add(lwMesh);
+
+        const rightWing = new THREE.Group();
+        rightWing.position.set(0.35, 1.45, -0.15);
+        const rwMesh = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.62, 0.08), crystalMat);
+        rwMesh.position.set(0.48, 0.15, 0);
+        rwMesh.rotation.z = -0.28;
+        rightWing.add(rwMesh);
+
+        rig.add(leftWing, rightWing);
+        parts.leftWing = leftWing;
+        parts.rightWing = rightWing;
+
+        // 尖耳石像鬼頭顱與發光雙眼
+        const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.3, 0), rockMat);
+        head.position.y = 1.82;
+        rig.add(head);
+
+        [-0.24, 0.24].forEach((ex, i) => {
+          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.34, 6), crystalMat);
+          ear.position.set(ex, 2.06, 0);
+          ear.rotation.z = i === 0 ? 0.35 : -0.35;
+          rig.add(ear);
+        });
+
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
+        [-0.1, 0.1].forEach(ex => {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), eyeMat);
+          eye.position.set(ex, 1.84, 0.26);
+          rig.add(eye);
+        });
+
+        // 雙爪利刃
+        [-0.48, 0.48].forEach(ax => {
+          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.48, 6), crystalMat);
+          claw.rotation.x = Math.PI / 2.5;
+          claw.position.set(ax, 1.05, 0.32);
+          rig.add(claw);
+        });
+      } else if (ent.name === "藍電幽靈法師") {
+        // 飄逸幽靈長袍 + 尖頂巫師帽 + 發光雙眼 + 漂浮藍電法杖與環繞電球
+        const robeMat = new THREE.MeshStandardMaterial({
+          color: 0x7e22ce,
+          emissive: 0x581c87,
+          emissiveIntensity: 0.45,
+          transparent: true,
+          opacity: 0.88
+        });
+        const robe = new THREE.Mesh(new THREE.ConeGeometry(0.56, 1.35, 18), robeMat);
+        robe.position.y = 0.88;
+        rig.add(robe);
+        parts.body = robe;
+
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.28, 16, 16),
+          new THREE.MeshStandardMaterial({ color: 0x1e1b4b, emissive: 0x312e81, emissiveIntensity: 0.4 })
+        );
+        head.position.y = 1.65;
+        rig.add(head);
+
+        // 發光雙眼
+        [-0.1, 0.1].forEach(ex => {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+          eye.position.set(ex, 1.66, 0.24);
+          rig.add(eye);
+        });
+
+        // 尖頂巫師帽與金帶
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.04, 20), robeMat);
+        brim.position.y = 1.85;
+        const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.06, 18), goldMat);
+        hatBand.position.y = 1.89;
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.68, 16), robeMat);
+        cone.position.set(0, 2.2, -0.05);
+        cone.rotation.x = -0.15;
+        rig.add(brim, hatBand, cone);
+
+        // 漂浮藍電法杖與環繞電球
+        const staffGroup = new THREE.Group();
+        staffGroup.position.set(0.58, 1.15, 0.2);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.9, 10), goldMat);
+        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 1), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        orb.position.y = 1.02;
+        const orbRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.025, 8, 18), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        orbRing.position.y = 1.02;
+        staffGroup.add(pole, orb, orbRing);
+        rig.add(staffGroup);
+        parts.weapon = staffGroup;
+        parts.core = orb;
+      } else if (ent.name === "礦脈晶石巨像") {
+        // 第 2 層鑰匙守衛：高大岩石與藍晶巨人 + 雙肩水晶簇 + 發光晶體心臟 + 水晶重拳
+        const slateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+        const cyanCrystalMat = new THREE.MeshStandardMaterial({
+          color: 0x06b6d4,
+          emissive: 0x0891b2,
+          emissiveIntensity: 0.6,
+          roughness: 0.15
+        });
+
+        [-0.26, 0.26].forEach(lx => {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.78, 0.3), slateMat);
+          leg.position.set(lx, 0.39, 0);
+          rig.add(leg);
+        });
+
+        const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.64, 0), slateMat);
+        torso.scale.set(1.15, 1.15, 0.9);
+        torso.position.y = 1.28;
+        const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), new THREE.MeshBasicMaterial({ color: 0x67e8f9 }));
+        heart.position.set(0, 1.32, 0.52);
+        rig.add(torso, heart);
+        parts.core = heart;
+
+        // 雙肩巨型水晶簇
+        [-0.68, 0.68].forEach((sx, i) => {
+          const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.65, 6), cyanCrystalMat);
+          c1.position.set(sx, 1.78, 0);
+          c1.rotation.z = i === 0 ? 0.38 : -0.38;
+          const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.46, 6), cyanCrystalMat);
+          c2.position.set(sx * 1.15, 1.65, 0.14);
+          c2.rotation.z = i === 0 ? 0.65 : -0.65;
+          rig.add(c1, c2);
+        });
+
+        // 巨像頭顱
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.44), slateMat);
+        head.position.y = 1.98;
+        const eyeBar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.09, 0.08), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+        eyeBar.position.set(0, 2.0, 0.21);
+        rig.add(head, eyeBar);
+
+        // 粗壯雙臂與水晶重拳
+        [-0.76, 0.76].forEach(ax => {
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.85, 8), slateMat);
+          arm.position.set(ax, 1.15, 0.12);
+          arm.rotation.x = -0.35;
+          const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), cyanCrystalMat);
+          fist.position.set(ax, 0.72, 0.28);
+          rig.add(arm, fist);
+        });
+      } else if (ent.name === "黃金木乃伊") {
+        // 層層繃帶軀幹 + 黃金法老頭巾 + 發光綠眼 + 雙臂向前伸展姿態
+        const bandageMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.75 });
+        const stripeMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.4 });
+
+        [-0.14, 0.14].forEach(lx => {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.72, 12), bandageMat);
+          leg.position.set(lx, 0.36, 0);
+          rig.add(leg);
+        });
+
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.26, 0.85, 16), bandageMat);
+        torso.position.y = 1.12;
+        rig.add(torso);
+
+        // 橫向立體繃帶圈
+        [0.82, 1.0, 1.18, 1.36].forEach((by, i) => {
+          const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.035, 8, 18), i % 2 === 0 ? bandageMat : goldMat);
+          wrap.rotation.x = Math.PI / 2 + (i % 2 === 0 ? 0.08 : -0.08);
+          wrap.position.y = by;
+          rig.add(wrap);
+        });
+
+        // 頭部與法老黃金藍條紋頭巾 (Nemes)
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 16), bandageMat);
+        head.position.y = 1.72;
+        const nemesHood = new THREE.Mesh(new THREE.ConeGeometry(0.46, 0.72, 12), goldMat);
+        nemesHood.position.set(0, 1.68, -0.06);
+        const nemesBand = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.04, 8, 18), stripeMat);
+        nemesBand.rotation.x = Math.PI / 2;
+        nemesBand.position.y = 1.82;
+        rig.add(head, nemesHood, nemesBand);
+
+        // 發光綠眼
+        [-0.09, 0.09].forEach(ex => {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), new THREE.MeshBasicMaterial({ color: 0x10b981 }));
+          eye.position.set(ex, 1.73, 0.24);
+          rig.add(eye);
+        });
+
+        // 經典木乃伊雙臂向前伸展姿態
+        [-0.38, 0.38].forEach(ax => {
+          const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.07, 0.72, 10), bandageMat);
+          arm.rotation.x = Math.PI / 2.2;
+          arm.position.set(ax, 1.36, 0.34);
+          rig.add(arm);
+        });
+      } else if (ent.name === "阿努比斯神衛") {
+        // 胡狼神尖耳頭顱 + 黃金頸飾 + 黑金戰甲 + 黃金權杖與生命之符 (Ankh)
+        const obsidianMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.45 });
+
+        [-0.16, 0.16].forEach(lx => {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.78, 12), obsidianMat);
+          leg.position.set(lx, 0.39, 0);
+          rig.add(leg);
+        });
+
+        const kilt = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.34, 14), goldMat);
+        kilt.position.y = 0.76;
+        const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 0.74, 14), obsidianMat);
+        chest.position.y = 1.24;
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.07, 8, 20), goldMat);
+        collar.rotation.x = Math.PI / 2;
+        collar.position.y = 1.56;
+        rig.add(kilt, chest, collar);
+
+        // 胡狼頭顱、長吻與高聳雙尖耳
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.38), obsidianMat);
+        head.position.y = 1.78;
+        const snout = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.28), obsidianMat);
+        snout.position.set(0, 1.72, 0.26);
+        rig.add(head, snout);
+
+        [-0.12, 0.12].forEach(ex => {
+          const ear = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.48, 8), obsidianMat);
+          ear.position.set(ex, 2.12, -0.04);
+          const earTrim = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.42, 8), goldMat);
+          earTrim.position.set(ex, 2.12, -0.02);
+          rig.add(ear, earTrim);
+
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), new THREE.MeshBasicMaterial({ color: 0xf43f5e }));
+          eye.position.set(ex, 1.82, 0.19);
+          rig.add(eye);
+        });
+
+        // 右手黃金法老權杖
+        const scepter = new THREE.Group();
+        scepter.position.set(0.48, 1.15, 0.2);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.95, 10), goldMat);
+        const headOrn = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        headOrn.position.y = 1.02;
+        scepter.add(pole, headOrn);
+        rig.add(scepter);
+        parts.weapon = scepter;
+
+        // 左手生命之符 (Ankh)
+        const ankhGroup = new THREE.Group();
+        ankhGroup.position.set(-0.46, 1.12, 0.24);
+        const loop = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.03, 8, 16), goldMat);
+        loop.position.y = 0.14;
+        const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.28, 0.05), goldMat);
+        crossV.position.y = -0.06;
+        const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.05), goldMat);
+        crossH.position.y = 0.01;
+        ankhGroup.add(loop, crossV, crossH);
+        rig.add(ankhGroup);
+      } else if (ent.name === "深淵斯芬克斯守衛") {
+        // 第 3 層鑰匙守衛：黃金雄獅身軀 + 展開雙翼 + 法老黃金頭飾 + 聖甲蟲胸甲
+        const lionBody = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.64, 1.15), goldMat);
+        lionBody.position.set(0, 0.62, -0.08);
+        rig.add(lionBody);
+
+        // 威嚴四肢與前爪
+        [
+          [-0.28, 0.38], [0.28, 0.38],
+          [-0.28, -0.45], [0.28, -0.45]
+        ].forEach(([px, pz]) => {
+          const paw = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.56, 10), goldMat);
+          paw.position.set(px, 0.28, pz);
+          rig.add(paw);
+        });
+
+        // 胸前發光聖甲蟲護符
+        const scarab = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 14), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        scarab.scale.set(1, 1.2, 0.5);
+        scarab.position.set(0, 0.78, 0.52);
+        rig.add(scarab);
+        parts.core = scarab;
+
+        // 黃金雙翼 (可拍動)
+        const leftWing = new THREE.Group();
+        leftWing.position.set(-0.38, 0.92, -0.1);
+        const lw = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.52, 0.08), goldMat);
+        lw.position.set(-0.44, 0.18, 0);
+        lw.rotation.z = 0.32;
+        leftWing.add(lw);
+
+        const rightWing = new THREE.Group();
+        rightWing.position.set(0.38, 0.92, -0.1);
+        const rw = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.52, 0.08), goldMat);
+        rw.position.set(0.44, 0.18, 0);
+        rw.rotation.z = -0.32;
+        rightWing.add(rw);
+
+        rig.add(leftWing, rightWing);
+        parts.leftWing = leftWing;
+        parts.rightWing = rightWing;
+
+        // 法老頭像與黃金頭巾、法老鬍鬚
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.3, 18, 18),
+          new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.4 })
+        );
+        head.position.set(0, 1.26, 0.45);
+        const nemes = new THREE.Mesh(new THREE.ConeGeometry(0.54, 0.85, 12), goldMat);
+        nemes.position.set(0, 1.22, 0.34);
+        const beard = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.03, 0.24, 8), goldMat);
+        beard.position.set(0, 0.94, 0.68);
+        rig.add(head, nemes, beard);
+
+        // 發光雙眼
+        [-0.1, 0.1].forEach(ex => {
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+          eye.position.set(ex, 1.29, 0.72);
+          rig.add(eye);
+        });
+      }
+
+      // 2. 若為鑰匙守衛，頭頂加入立體旋轉「黃金大鑰匙 + 皇冠光環」
+      if (isBoss) {
+        const keyGroup = new THREE.Group();
+        keyGroup.position.set(0, 2.75, 0);
+
+        const keyBow = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.055, 10, 20), goldMat);
+        keyBow.position.y = 0.22;
+        const keyStem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.44, 10), goldMat);
+        keyStem.position.y = -0.06;
+        const keyTooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.05), goldMat);
+        keyTooth1.position.set(0.09, -0.16, 0);
+        const keyTooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.05), goldMat);
+        keyTooth2.position.set(0.08, -0.26, 0);
+
+        const haloRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.46, 0.04, 8, 24),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        haloRing.rotation.x = Math.PI / 2;
+
+        keyGroup.add(keyBow, keyStem, keyTooth1, keyTooth2, haloRing);
+        parentGroup.add(keyGroup);
+        parts.keyObj = keyGroup;
+      }
+
+      // 3. 頭頂漂浮怪物名牌 Sprite
+      const labelBg = isBoss ? "rgba(120, 53, 15, 0.92)" : "rgba(15, 23, 42, 0.88)";
+      const labelBorder = isBoss ? "#facc15" : "#fb7185";
+      const labelText = isBoss ? `🔑 ${ent.icon} ${ent.name}` : `${ent.icon} ${ent.name}`;
+      const nameSprite = createTextSprite(labelText, labelBg, labelBorder, "#ffffff", false);
+      nameSprite.position.set(0, isBoss ? 3.45 : 2.55, 0);
+      parentGroup.add(nameSprite);
+
+      ent.animBody = rig;
+      ent.monsterParts = parts;
+    }
+
+    /**
+     * 根據 currentMaze 重建當前樓層的 3D 迷宮幾何體與怪物/寶箱物件
+     */
+    function buildFloor3DScene(floorNum) {
+      if (levelGroup) {
+        scene.remove(levelGroup);
+      }
+      levelGroup = new THREE.Group();
+      dynamicLights = [];
+      clickableMeshes = [];
+
+      const cfg = FLOOR_CONFIGS[floorNum - 1];
+      const N = currentMaze.size;
+      const worldSpan = N * CELL_SIZE;
+
+      scene.background = new THREE.Color(cfg.fogColor);
+      scene.fog = new THREE.FogExp2(cfg.fogColor, 0.045);
+
+      const wallTex = createStoneWallTexture(cfg.wallPrimary, cfg.wallAccent);
+      const floorTex = createDungeonFloorTexture(cfg.floorPrimary, cfg.floorAccent);
+
+      const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.72, metalness: 0.15 });
+      const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.8 });
+      const ceilMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.9 });
+
+      // 地板與天花板
+      const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSpan, worldSpan), floorMat);
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.position.set(worldSpan / 2 - CELL_SIZE / 2, 0, worldSpan / 2 - CELL_SIZE / 2);
+      levelGroup.add(floorMesh);
+
+      const ceilMesh = new THREE.Mesh(new THREE.PlaneGeometry(worldSpan, worldSpan), ceilMat);
+      ceilMesh.rotation.x = Math.PI / 2;
+      ceilMesh.position.set(worldSpan / 2 - CELL_SIZE / 2, 4.2, worldSpan / 2 - CELL_SIZE / 2);
+      levelGroup.add(ceilMesh);
+
+      // 迷宮牆壁方塊與牆上火把/水晶燈
+      const wallGeo = new THREE.BoxGeometry(CELL_SIZE, 4.2, CELL_SIZE);
+      const torchGeo = new THREE.OctahedronGeometry(0.18, 0);
+      const torchMat = new THREE.MeshBasicMaterial({ color: cfg.lightColor });
+
+      for (let z = 0; z < N; z++) {
+        for (let x = 0; x < N; x++) {
+          if (currentMaze.grid[z][x] === 1) {
+            const wall = new THREE.Mesh(wallGeo, wallMat);
+            wall.position.set(x * CELL_SIZE, 2.1, z * CELL_SIZE);
+            levelGroup.add(wall);
+
+            // 每隔幾格在通道旁的牆面掛上發光火把/水晶
+            if ((x + z) % 4 === 0 && x > 0 && x < N - 1 && z > 0 && z < N - 1) {
+              const torch = new THREE.Mesh(torchGeo, torchMat);
+              torch.position.set(x * CELL_SIZE, 2.6, z * CELL_SIZE);
+              levelGroup.add(torch);
+              dynamicLights.push({ mesh: torch, phase: Math.random() * Math.PI * 2 });
+            }
+          }
+        }
+      }
+
+      // 建立怪物、鑰匙守衛、封印鐵門、傳送陣與傳說寶箱 3D 模型
+      currentMaze.entities.forEach((ent) => {
+        const g = new THREE.Group();
+        g.position.set(ent.gx * CELL_SIZE, 0, ent.gz * CELL_SIZE);
+
+        if (ent.type === "monster" || ent.type === "guardian") {
+          buildDetailedMonster3D(ent, g);
+        } else if (ent.type === "gate") {
+          // 封印鐵門柵欄
+          const gateMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0x9a3412, emissiveIntensity: 0.5, metalness: 0.8 });
+          for (let b = -1.4; b <= 1.4; b += 0.7) {
+            const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 3.8, 8), gateMat);
+            bar.position.set(b, 1.9, 0);
+            g.add(bar);
+          }
+          const lockCore = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.45, 0),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a })
+          );
+          lockCore.position.y = 2.0;
+          g.add(lockCore);
+          ent.animBody = lockCore;
+        } else if (ent.type === "portal") {
+          // 通往下一層的光芒傳送陣
+          const portalRing = new THREE.Mesh(
+            new THREE.TorusGeometry(1.15, 0.14, 12, 24),
+            new THREE.MeshBasicMaterial({ color: 0x10b981 })
+          );
+          portalRing.position.y = 1.8;
+          g.add(portalRing);
+          ent.animBody = portalRing;
+        } else if (ent.type === "treasure") {
+          // 第 3 層最終傳說大寶箱
+          const chestMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.5, metalness: 0.85, roughness: 0.2 });
+          const box = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.0, 1.2), chestMat);
+          box.position.y = 0.5;
+          g.add(box);
+
+          const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 1.82, 12, 1, false, 0, Math.PI), chestMat);
+          lid.rotation.z = Math.PI / 2;
+          lid.position.y = 1.0;
+          g.add(lid);
+
+          const star = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.55, 0),
+            new THREE.MeshBasicMaterial({ color: 0xfef08a })
+          );
+          star.position.y = 2.1;
+          g.add(star);
+          ent.animBody = star;
+        }
+
+        // 加入隱藏點擊碰撞感應箱（方便平板觸控點擊怪物/寶箱）
+        const hitBox = new THREE.Mesh(
+          new THREE.BoxGeometry(2.4, 3.6, 2.4),
+          new THREE.MeshBasicMaterial({ visible: false })
+        );
+        hitBox.position.y = 1.8;
+        hitBox.userData.entityId = ent.id;
+        g.add(hitBox);
+        clickableMeshes.push(hitBox);
+
+        ent.mesh = g;
+        levelGroup.add(g);
+      });
+
+      scene.add(levelGroup);
+
+      // 重設玩家至本層起點 (1, 1)
+      player3D.pos.set(currentMaze.startCell.gx * CELL_SIZE, 1.85, currentMaze.startCell.gz * CELL_SIZE);
+      player3D.pitch = 0;
+      // 面向開放通道方向
+      if (currentMaze.grid[1][2] === 0) player3D.yaw = -Math.PI / 2;
+      else player3D.yaw = Math.PI;
+
+      revealFogAroundPlayer();
+      clearAllClassmateAvatars();
+      if (state.demoBotsEnabled) spawnDemoBotsForCurrentFloor();
+    }
+
+    /**
+     * =====================================================================
+     * 六之二、3D 同學探險家角色模型、頭頂名牌與立體對話氣泡
+     * =====================================================================
+     */
+    function createTextSprite(text, bgColor = "rgba(15, 23, 42, 0.88)", borderColor = "#fbbf24", textColor = "#fef08a", isSpeechBubble = false) {
+      const canvas = document.createElement("canvas");
+      canvas.width = 512;
+      canvas.height = isSpeechBubble ? 160 : 112;
+      const ctx = canvas.getContext("2d");
+
+      const pad = 14;
+      const w = canvas.width - pad * 2;
+      const h = canvas.height - (isSpeechBubble ? 34 : 20);
+      const r = 24;
+
+      // 圓角背景框
+      ctx.fillStyle = bgColor;
+      ctx.beginPath();
+      ctx.roundRect(pad, 10, w, h, r);
+      ctx.fill();
+
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      // 對話氣泡下方小三角尖角
+      if (isSpeechBubble) {
+        ctx.fillStyle = bgColor;
+        ctx.beginPath();
+        ctx.moveTo(canvas.width / 2 - 18, 10 + h);
+        ctx.lineTo(canvas.width / 2 + 18, 10 + h);
+        ctx.lineTo(canvas.width / 2, canvas.height - 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // 文字繪製 (自動縮小字體以完整容納長句)
+      ctx.fillStyle = textColor;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      let fontSize = isSpeechBubble ? 32 : 34;
+      ctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+      while (ctx.measureText(text).width > w - 36 && fontSize > 18) {
+        fontSize -= 2;
+        ctx.font = `900 ${fontSize}px "Noto Sans TC", sans-serif`;
+      }
+      ctx.fillText(text, canvas.width / 2, 10 + h / 2);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(isSpeechBubble ? 3.4 : 2.6, isSpeechBubble ? 1.06 : 0.58, 1);
+      return sprite;
+    }
+
+    function createClassmate3DMesh(playerId, name, avatarId) {
+      const av = AVATAR_STYLES.find(a => a.id === avatarId) || AVATAR_STYLES[0];
+      const group = new THREE.Group();
+
+      // 共用精緻材質
+      const cloakMat = new THREE.MeshStandardMaterial({ color: av.hex, roughness: 0.38, metalness: 0.22 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.8 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.48 });
+      const bootMat = new THREE.MeshStandardMaterial({ color: 0x3f2305, roughness: 0.65 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.6 });
+
+      // 1. 腳底雙層發光魔法光環
+      const outerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.52, 0.68, 28),
+        new THREE.MeshBasicMaterial({ color: av.hex, side: THREE.DoubleSide })
+      );
+      outerRing.rotation.x = -Math.PI / 2;
+      outerRing.position.y = 0.03;
+      group.add(outerRing);
+
+      const innerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.28, 0.36, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide })
+      );
+      innerRing.rotation.x = -Math.PI / 2;
+      innerRing.position.y = 0.04;
+      group.add(innerRing);
+
+      // 2. 雙腿與探險長靴 (可隨走路前後擺動)
+      const leftLeg = new THREE.Group();
+      leftLeg.position.set(-0.15, 0.56, 0);
+      const lThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.34, 12), pantsMat);
+      lThigh.position.y = -0.17;
+      const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.26), bootMat);
+      lBoot.position.set(0, -0.42, 0.03);
+      leftLeg.add(lThigh, lBoot);
+      group.add(leftLeg);
+
+      const rightLeg = new THREE.Group();
+      rightLeg.position.set(0.15, 0.56, 0);
+      const rThigh = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.09, 0.34, 12), pantsMat);
+      rThigh.position.y = -0.17;
+      const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.26), bootMat);
+      rBoot.position.set(0, -0.42, 0.03);
+      rightLeg.add(rThigh, rBoot);
+      group.add(rightLeg);
+
+      // 3. 軀幹、金扣腰帶與雙層披風
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 0.66, 16), cloakMat);
+      torso.position.y = 0.88;
+      group.add(torso);
+
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.05, 8, 18), goldMat);
+      collar.rotation.x = Math.PI / 2;
+      collar.position.y = 1.19;
+      group.add(collar);
+
+      const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.335, 0.1, 16), bootMat);
+      belt.position.y = 0.64;
+      group.add(belt);
+
+      const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.06), goldMat);
+      buckle.position.set(0, 0.64, 0.32);
+      group.add(buckle);
+
+      // 背後飄逸披風與探險大背包
+      const cape = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.48, 0.88, 14, 1, true, Math.PI * 0.68, Math.PI * 0.64), cloakMat);
+      cape.position.set(0, 0.82, -0.04);
+      group.add(cape);
+
+      const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.24), bootMat);
+      backpack.position.set(0, 0.92, -0.32);
+      group.add(backpack);
+
+      const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.42, 12), goldMat);
+      bedroll.rotation.z = Math.PI / 2;
+      bedroll.position.set(0, 1.18, -0.32);
+      group.add(bedroll);
+
+      // 4. 頭部、頭髮層、五官與金徽章探險帽
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 20, 20), skinMat);
+      head.position.y = 1.5;
+      group.add(head);
+
+      // 後腦頭髮半球
+      const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.325, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+      hairCap.rotation.x = -0.25;
+      hairCap.position.y = 1.52;
+      group.add(hairCap);
+
+      // 雙眼、高光瞳孔與腮紅
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      const pupilMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const blushMat = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
+
+      [-0.11, 0.11].forEach(ex => {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 10), eyeMat);
+        eye.position.set(ex, 1.51, 0.28);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), pupilMat);
+        pupil.position.set(ex + 0.012, 1.525, 0.315);
+        const blush = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), blushMat);
+        blush.scale.set(1.2, 0.7, 0.4);
+        blush.position.set(ex * 1.45, 1.43, 0.27);
+        group.add(eye, pupil, blush);
+      });
+
+      // 探險家寬邊帽與金色太陽徽章
+      const hatMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.55 });
+      const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.05, 22), hatMat);
+      hatBrim.position.y = 1.73;
+      group.add(hatBrim);
+
+      const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.31, 0.28, 20), cloakMat);
+      hatCrown.position.y = 1.88;
+      group.add(hatCrown);
+
+      const hatRibbon = new THREE.Mesh(new THREE.CylinderGeometry(0.315, 0.315, 0.06, 20), goldMat);
+      hatRibbon.position.y = 1.77;
+      group.add(hatRibbon);
+
+      const hatEmblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), goldMat);
+      hatEmblem.position.set(0, 1.87, 0.29);
+      group.add(hatEmblem);
+
+      // 5. 左右雙手臂與右手黃金火把提燈
+      const leftArm = new THREE.Group();
+      leftArm.position.set(-0.34, 1.12, 0);
+      const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.38, 12), cloakMat);
+      lSleeve.position.y = -0.18;
+      const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
+      lHand.position.y = -0.39;
+      leftArm.add(lSleeve, lHand);
+      group.add(leftArm);
+
+      const rightArm = new THREE.Group();
+      rightArm.position.set(0.34, 1.12, 0);
+      rightArm.rotation.x = -0.55; // 向前舉起提燈
+      const rSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.38, 12), cloakMat);
+      rSleeve.position.y = -0.18;
+      const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), skinMat);
+      rHand.position.y = -0.39;
+
+      // 精緻黃金提燈框架 + 發光燈芯
+      const lanternGroup = new THREE.Group();
+      lanternGroup.position.set(0, -0.46, 0.14);
+      const lTop = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.1, 8), goldMat);
+      lTop.position.y = 0.12;
+      const lBottom = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.05, 8), goldMat);
+      lBottom.position.y = -0.12;
+      const lanternCore = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.1, 0),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      lanternGroup.add(lTop, lBottom, lanternCore);
+
+      rightArm.add(rSleeve, rHand, lanternGroup);
+      group.add(rightArm);
+
+      // 6. 頭頂漂浮名牌 Sprite
+      const nameSprite = createTextSprite(`${av.icon} ${name}`, "rgba(15, 23, 42, 0.88)", av.css, "#ffffff", false);
+      nameSprite.position.set(0, 2.42, 0);
+      group.add(nameSprite);
+
+      scene.add(group);
+      return {
+        group,
+        leftLeg,
+        rightLeg,
+        leftArm,
+        rightArm,
+        lantern: lanternCore,
+        nameSprite,
+        bubbleSprite: null,
+        bubbleExpireAt: 0,
+        targetPos: new THREE.Vector3(CELL_SIZE, 0, CELL_SIZE),
+        targetYaw: 0,
+        avatarId,
+        name
+      };
+    }
+
+    function showSpeechBubbleAboveClassmate(playerId, messageText) {
+      const avObj = classmateAvatars[playerId];
+      if (!avObj) return;
+
+      if (avObj.bubbleSprite) {
+        avObj.group.remove(avObj.bubbleSprite);
+        if (avObj.bubbleSprite.material.map) avObj.bubbleSprite.material.map.dispose();
+        avObj.bubbleSprite.material.dispose();
+        avObj.bubbleSprite = null;
+      }
+
+      const bubble = createTextSprite(messageText, "rgba(255, 255, 255, 0.96)", "#0284c7", "#0f172a", true);
+      bubble.position.set(0, 3.18, 0);
+      avObj.group.add(bubble);
+      avObj.bubbleSprite = bubble;
+      avObj.bubbleExpireAt = Date.now() + 6000; // 顯示 6 秒後自動消失
+    }
+
+    function clearAllClassmateAvatars() {
+      Object.keys(classmateAvatars).forEach(pid => {
+        const obj = classmateAvatars[pid];
+        if (obj && obj.group) scene.remove(obj.group);
+      });
+      classmateAvatars = {};
+    }
+
+    /**
+     * 防止 3D 同學探險家模型貼牆時帽子或半邊身體穿進牆壁裡
+     */
+    function resolveClassmateWallCollision(wx, wz) {
+      const safeRadius = 0.92; // 確保帽子、背包與提燈完全不會穿入牆壁
+      const halfCell = CELL_SIZE * 0.5;
+      let rx = wx;
+      let rz = wz;
+
+      const gx = Math.round(rx / CELL_SIZE);
+      const gz = Math.round(rz / CELL_SIZE);
+
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const cx = gx + dx;
+          const cz = gz + dz;
+          if (cx < 0 || cx >= currentMaze.size || cz < 0 || cz >= currentMaze.size) continue;
+          if (currentMaze.grid[cz][cx] !== 1) continue;
+
+          const wallMinX = cx * CELL_SIZE - halfCell;
+          const wallMaxX = cx * CELL_SIZE + halfCell;
+          const wallMinZ = cz * CELL_SIZE - halfCell;
+          const wallMaxZ = cz * CELL_SIZE + halfCell;
+
+          const closestX = Math.max(wallMinX, Math.min(rx, wallMaxX));
+          const closestZ = Math.max(wallMinZ, Math.min(rz, wallMaxZ));
+          const diffX = rx - closestX;
+          const diffZ = rz - closestZ;
+          const distSq = diffX * diffX + diffZ * diffZ;
+
+          if (distSq < safeRadius * safeRadius) {
+            const dist = Math.sqrt(distSq);
+            if (dist > 0.0001) {
+              const push = safeRadius - dist;
+              rx += (diffX / dist) * push;
+              rz += (diffZ / dist) * push;
+            } else {
+              rx = gx * CELL_SIZE;
+              rz = gz * CELL_SIZE;
+            }
+          }
+        }
+      }
+      return { x: rx, z: rz };
+    }
+
+    function updateClassmates3D(dt, elapsed) {
+      // 1. 更新本地模擬同層同學巡邏 (當開啟模擬同學或單機預覽時)
+      if (state.demoBotsEnabled) {
+        updateDemoBotsMovement(dt);
+      }
+
+      // 2. 同步同樓層的遠端/模擬同學 3D 模型位置與朝向
+      const activeIds = new Set();
+      let sameFloorCount = 0;
+
+      Object.values(state.remoteStudents).forEach(st => {
+        if (st.playerId === state.playerId) return;
+        if (Number(st.floor) !== Number(state.floor)) return; // 只顯示同一層的同學
+        if (Date.now() - (st.updatedAt || 0) > 60000) return; // 超過 60 秒無心跳視為離線
+
+        sameFloorCount++;
+        activeIds.add(st.playerId);
+
+        const safeTarget = resolveClassmateWallCollision(
+          typeof st.x === "number" ? st.x : CELL_SIZE,
+          typeof st.z === "number" ? st.z : CELL_SIZE
+        );
+
+        let avObj = classmateAvatars[st.playerId];
+        if (!avObj) {
+          avObj = createClassmate3DMesh(st.playerId, st.name || "探險同學", st.avatarId || "sky");
+          avObj.group.position.set(safeTarget.x, 0, safeTarget.z);
+          classmateAvatars[st.playerId] = avObj;
+        }
+        avObj.targetPos.set(safeTarget.x, 0, safeTarget.z);
+        avObj.targetYaw = typeof st.yaw === "number" ? st.yaw : 0;
+
+        // 平滑插值移動與走路四肢擺動律動，並再次確保不穿牆
+        const dist = avObj.group.position.distanceTo(avObj.targetPos);
+        avObj.group.position.lerp(avObj.targetPos, Math.min(1, dt * 8));
+        const clampedPos = resolveClassmateWallCollision(avObj.group.position.x, avObj.group.position.z);
+        avObj.group.position.x = clampedPos.x;
+        avObj.group.position.z = clampedPos.z;
+        const isMoving = dist > 0.05;
+        avObj.group.position.y = isMoving ? Math.abs(Math.sin(elapsed * 10)) * 0.1 : 0;
+
+        if (avObj.leftLeg && avObj.rightLeg && avObj.leftArm) {
+          const swing = isMoving ? Math.sin(elapsed * 10) * 0.55 : 0;
+          avObj.leftLeg.rotation.x = swing;
+          avObj.rightLeg.rotation.x = -swing;
+          avObj.leftArm.rotation.x = -swing * 0.75;
+          if (avObj.rightArm) avObj.rightArm.rotation.x = -0.55 + swing * 0.25;
+        }
+
+        // 朝向旋轉 (3D 模型前方為 +Z，而攝影機前方為 -Z，因此加 Math.PI 對齊)
+        avObj.group.rotation.y = (avObj.targetYaw || 0) + Math.PI;
+        if (avObj.lantern) avObj.lantern.rotation.y += dt * 3;
+
+        // 檢查對話氣泡是否過期
+        if (avObj.bubbleSprite && Date.now() > avObj.bubbleExpireAt) {
+          avObj.group.remove(avObj.bubbleSprite);
+          avObj.bubbleSprite = null;
+        }
+      });
+
+      // 移除已切換樓層或離線的同學模型
+      Object.keys(classmateAvatars).forEach(pid => {
+        if (!activeIds.has(pid)) {
+          scene.remove(classmateAvatars[pid].group);
+          delete classmateAvatars[pid];
+        }
+      });
+
+      const countEl = document.getElementById("hud-same-floor-mates");
+      if (countEl) countEl.textContent = sameFloorCount;
+    }
+
+    /**
+     * =====================================================================
+     * 六之三、模擬同層同學巡邏 (方便預覽或單機測試時直接看到 3D 同學與對話)
+     * =====================================================================
+     */
+    function toggleDemoBots(forceOn = null) {
+      sfxClick();
+      state.demoBotsEnabled = forceOn !== null ? forceOn : !state.demoBotsEnabled;
+      const btn = document.getElementById("btn-sim-bots");
+      if (state.demoBotsEnabled) {
+        btn.textContent = "🧪 模擬同學:開";
+        btn.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-600 text-white border border-emerald-300 cursor-pointer";
+        spawnDemoBotsForCurrentFloor();
+        showToast("🧪 已派出 3 位模擬同層同學在迷宮中巡邏與聊天！");
+      } else {
+        btn.textContent = "🧪 模擬同學";
+        btn.className = "text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-900/90 hover:bg-indigo-800 text-indigo-200 border border-indigo-400/50 cursor-pointer";
+        demoBots.forEach(b => delete state.remoteStudents[b.playerId]);
+        demoBots = [];
+      }
+    }
+
+    function spawnDemoBotsForCurrentFloor() {
+      // 清除舊模擬同學
+      demoBots.forEach(b => delete state.remoteStudents[b.playerId]);
+      demoBots = [];
+
+      const botProfiles = [
+        { playerId: "bot_01", name: "05 小宇(模擬)", avatarId: "sky", kills: 3 },
+        { playerId: "bot_02", name: "12 雅婷(模擬)", avatarId: "rose", kills: 4 },
+        { playerId: "bot_03", name: "18 冠宇(模擬)", avatarId: "emerald", kills: 2 }
+      ];
+
+      // 尋找入口附近的可通行格子
+      const walkable = [];
+      for (let z = 1; z < currentMaze.size - 1; z++) {
+        for (let x = 1; x < currentMaze.size - 1; x++) {
+          if (currentMaze.grid[z][x] === 0 && (x + z <= 10)) {
+            walkable.push({ gx: x, gz: z });
+          }
+        }
+      }
+
+      botProfiles.forEach((bp, idx) => {
+        const cell = walkable[(idx * 3 + 1) % Math.max(1, walkable.length)] || { gx: 1, gz: 1 };
+        const bot = {
+          ...bp,
+          gx: cell.gx,
+          gz: cell.gz,
+          targetGx: cell.gx,
+          targetGz: cell.gz,
+          x: cell.gx * CELL_SIZE,
+          z: cell.gz * CELL_SIZE,
+          yaw: 0,
+          nextChatAt: Date.now() + 3000 + idx * 4500
+        };
+        demoBots.push(bot);
+        state.remoteStudents[bot.playerId] = {
+          playerId: bot.playerId,
+          name: bot.name,
+          avatarId: bot.avatarId,
+          floor: state.floor,
+          kills: bot.kills,
+          hasKey: idx === 1,
+          hp: 5,
+          finished: false,
+          finishSec: 0,
+          acc: 95,
+          x: bot.x,
+          z: bot.z,
+          yaw: bot.yaw,
+          updatedAt: Date.now()
+        };
+      });
+    }
+
+    function updateDemoBotsMovement(dt) {
+      const botPhrases = [
+        "👋 大家好！一起加油！",
+        "⚡ 串聯電池會讓燈泡更亮喔！",
+        "🧭 鑰匙守衛好像在前面轉角！",
+        "🏃 衝啊搶傳說大寶箱！",
+        "💡 銅線和硬幣都是良導體！"
+      ];
+
+      demoBots.forEach((bot, idx) => {
+        const tx = bot.targetGx * CELL_SIZE;
+        const tz = bot.targetGz * CELL_SIZE;
+        const dx = tx - bot.x;
+        const dz = tz - bot.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist < 0.12) {
+          bot.gx = bot.targetGx;
+          bot.gz = bot.targetGz;
+          // 隨機挑選相鄰可通行格子繼續巡邏
+          const dirs = [
+            [0, -1], [1, 0], [0, 1], [-1, 0]
+          ].sort(() => Math.random() - 0.5);
+          for (const [ox, oz] of dirs) {
+            const nx = bot.gx + ox;
+            const nz = bot.gz + oz;
+            if (
+              nx > 0 && nx < currentMaze.size - 1 &&
+              nz > 0 && nz < currentMaze.size - 1 &&
+              currentMaze.grid[nz][nx] === 0
+            ) {
+              bot.targetGx = nx;
+              bot.targetGz = nz;
+              break;
+            }
+          }
+        } else {
+          const speed = 2.6 + idx * 0.25;
+          bot.x += (dx / dist) * speed * dt;
+          bot.z += (dz / dist) * speed * dt;
+          bot.yaw = Math.atan2(-dx, -dz);
+        }
+
+        if (state.remoteStudents[bot.playerId]) {
+          state.remoteStudents[bot.playerId].x = bot.x;
+          state.remoteStudents[bot.playerId].z = bot.z;
+          state.remoteStudents[bot.playerId].yaw = bot.yaw;
+          state.remoteStudents[bot.playerId].floor = state.floor;
+          state.remoteStudents[bot.playerId].updatedAt = Date.now();
+        }
+
+        // 定時發送模擬對話與頭頂氣泡
+        if (Date.now() > bot.nextChatAt) {
+          bot.nextChatAt = Date.now() + 9000 + Math.random() * 8000;
+          const msg = botPhrases[Math.floor(Math.random() * botPhrases.length)];
+          receiveChatMessage({
+            playerId: bot.playerId,
+            sender: bot.name,
+            avatarId: bot.avatarId,
+            floor: state.floor,
+            msg
+          });
+        }
+      });
+    }
+
+    /**
+     * =====================================================================
+     * 七、迷霧探索小地圖 (Fog-of-War Minimap)
+     * =====================================================================
+     */
+    function revealFogAroundPlayer() {
+      const gx = Math.round(player3D.pos.x / CELL_SIZE);
+      const gz = Math.round(player3D.pos.z / CELL_SIZE);
+      const radius = 2;
+      for (let dz = -radius; dz <= radius; dz++) {
+        for (let dx = -radius; dx <= radius; dx++) {
+          const nx = gx + dx;
+          const nz = gz + dz;
+          if (nx >= 0 && nx < currentMaze.size && nz >= 0 && nz < currentMaze.size) {
+            currentMaze.explored[nz][nx] = true;
+          }
+        }
+      }
+    }
+
+    function renderMinimap() {
+      const canvas = document.getElementById("minimapCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const N = currentMaze.size;
+      const cellPx = canvas.width / N;
+
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 繪製已探索地形
+      for (let z = 0; z < N; z++) {
+        for (let x = 0; x < N; x++) {
+          if (!currentMaze.explored[z][x]) continue;
+          ctx.fillStyle = currentMaze.grid[z][x] === 1 ? "#475569" : "#1e293b";
+          ctx.fillRect(x * cellPx, z * cellPx, cellPx + 0.5, cellPx + 0.5);
+        }
+      }
+
+      // 繪製目標物件標記 (終點與封印門永遠顯示微光方便導航，怪物在探索後顯示)
+      currentMaze.entities.forEach((ent) => {
+        if (ent.defeated) return;
+        const isAlwaysVisible = ent.type === "portal" || ent.type === "treasure" || ent.type === "gate";
+        if (!isAlwaysVisible && !currentMaze.explored[ent.gz][ent.gx]) return;
+
+        const cx = (ent.gx + 0.5) * cellPx;
+        const cy = (ent.gz + 0.5) * cellPx;
+        ctx.beginPath();
+        if (ent.type === "monster") {
+          ctx.fillStyle = "#f43f5e";
+          ctx.arc(cx, cy, Math.max(2.5, cellPx * 0.34), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ent.type === "guardian") {
+          ctx.fillStyle = "#facc15";
+          ctx.arc(cx, cy, Math.max(3.2, cellPx * 0.42), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ent.type === "gate") {
+          ctx.fillStyle = "#f97316";
+          ctx.fillRect(cx - cellPx * 0.35, cy - cellPx * 0.35, cellPx * 0.7, cellPx * 0.7);
+        } else {
+          ctx.fillStyle = "#10b981";
+          ctx.arc(cx, cy, Math.max(3.5, cellPx * 0.45), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+
+      // 繪製同樓層其他同學的即時位置圓點
+      Object.values(state.remoteStudents).forEach(st => {
+        if (st.playerId === state.playerId || st.floor !== state.floor) return;
+        if (Date.now() - (st.updatedAt || 0) > 25000) return;
+        if (typeof st.x !== "number" || typeof st.z !== "number") return;
+
+        const av = AVATAR_STYLES.find(a => a.id === st.avatarId) || AVATAR_STYLES[4];
+        const mx = (st.x / CELL_SIZE + 0.5) * cellPx;
+        const mz = (st.z / CELL_SIZE + 0.5) * cellPx;
+        ctx.beginPath();
+        ctx.fillStyle = av.css;
+        ctx.arc(mx, mz, Math.max(3.0, cellPx * 0.38), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      });
+
+      // 繪製玩家箭頭位置與朝向
+      const px = (player3D.pos.x / CELL_SIZE + 0.5) * cellPx;
+      const pz = (player3D.pos.z / CELL_SIZE + 0.5) * cellPx;
+
+      ctx.save();
+      ctx.translate(px, pz);
+      ctx.rotate(-player3D.yaw);
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.moveTo(0, -cellPx * 0.55);
+      ctx.lineTo(cellPx * 0.38, cellPx * 0.42);
+      ctx.lineTo(0, cellPx * 0.22);
+      ctx.lineTo(-cellPx * 0.38, cellPx * 0.42);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /**
+     * =====================================================================
+     * 八、玩家 3D 迷宮移動、牆壁滑動碰撞與周圍互動偵測
+     * =====================================================================
+     */
+    function isWalkableWorldPos(wx, wz) {
+      const margin = 0.95;
+      const checkOffsets = [
+        [-margin, -margin], [margin, -margin],
+        [-margin, margin],  [margin, margin]
+      ];
+      for (const [ox, oz] of checkOffsets) {
+        const gx = Math.round((wx + ox) / CELL_SIZE);
+        const gz = Math.round((wz + oz) / CELL_SIZE);
+        if (gx < 0 || gx >= currentMaze.size || gz < 0 || gz >= currentMaze.size) return false;
+        if (currentMaze.grid[gz][gx] === 1) return false;
+        // 尚未解鎖的封印鐵門視為不可穿越障礙
+        if (!state.gateUnlocked && currentMaze.gateCell && gx === currentMaze.gateCell.gx && gz === currentMaze.gateCell.gz) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    function updateMovementAndProximity(dt) {
+      const modalOpen = !document.getElementById("battle-modal").classList.contains("hidden");
+      if (modalOpen) return;
+
+      const isBoosted = Date.now() < state.speedBoostUntil;
+      const buffEl = document.getElementById("hud-buff-badge");
+      if (isBoosted) buffEl.classList.remove("hidden");
+      else buffEl.classList.add("hidden");
+
+      const moveSpeed = isBoosted ? 9.2 : 6.4;
+      const turnSpeed = 2.15;
+
+      if (moveInput.left) player3D.yaw += turnSpeed * dt;
+      if (moveInput.right) player3D.yaw -= turnSpeed * dt;
+
+      const forwardVec = new THREE.Vector3(-Math.sin(player3D.yaw), 0, -Math.cos(player3D.yaw));
+      let moveStep = 0;
+      if (moveInput.forward) moveStep += moveSpeed * dt;
+      if (moveInput.backward) moveStep -= moveSpeed * dt;
+
+      if (moveStep !== 0) {
+        const nextX = player3D.pos.x + forwardVec.x * moveStep;
+        const nextZ = player3D.pos.z + forwardVec.z * moveStep;
+        // 分軸滑動碰撞檢測，貼牆走不會卡死
+        if (isWalkableWorldPos(nextX, player3D.pos.z)) player3D.pos.x = nextX;
+        if (isWalkableWorldPos(player3D.pos.x, nextZ)) player3D.pos.z = nextZ;
+        player3D.walkPhase += dt * (isBoosted ? 14 : 10);
+        revealFogAroundPlayer();
+      } else {
+        player3D.walkPhase += dt * 2.2;
+      }
+
+      // 更新第一人稱下方「自己披風袖擺與黃金提燈」的步伐律動與加速特效
+      if (firstPersonRig) {
+        const moving = moveStep !== 0;
+        const amp = moving ? 0.032 : 0.008;
+        firstPersonRig.leftSide.position.y = -0.48 + Math.sin(player3D.walkPhase) * amp;
+        firstPersonRig.rightSide.position.y = -0.44 - Math.sin(player3D.walkPhase) * amp;
+        firstPersonRig.lantern.rotation.z = Math.sin(player3D.walkPhase * 0.8) * (moving ? 0.14 : 0.04);
+        firstPersonRig.lanternCore.rotation.y += dt * 3.5;
+        firstPersonRig.coreMat.color.setHex(isBoosted ? 0x38bdf8 : 0xfef08a);
+      }
+
+      camera.position.copy(player3D.pos);
+      camera.rotation.y = player3D.yaw;
+      camera.rotation.x = player3D.pitch;
+
+      // 檢測面前或周圍 3.8 公尺內是否有可互動目標
+      let nearest = null;
+      let minDist = 3.8;
+      for (const ent of currentMaze.entities) {
+        if (ent.defeated) continue;
+        const ex = ent.gx * CELL_SIZE;
+        const ez = ent.gz * CELL_SIZE;
+        const d = Math.hypot(player3D.pos.x - ex, player3D.pos.z - ez);
+        if (d < minDist) {
+          minDist = d;
+          nearest = ent;
+        }
+      }
+
+      const ring = document.getElementById("crosshair-ring");
+      const label = document.getElementById("crosshair-label");
+      const bigLabel = document.getElementById("big-interact-label");
+
+      if (nearest) {
+        ring.classList.add("scale-125", "border-yellow-300", "bg-amber-400/25");
+        label.textContent = `${nearest.icon} 遭遇目標：${nearest.name}`;
+        label.classList.remove("opacity-0");
+        bigLabel.textContent = `挑戰：${nearest.name}`;
+
+        // 靠近目標（<= 2.75 公尺）時自動開戰／觸發機關（加上冷卻防重複彈窗）
+        if (minDist <= 2.75 && Date.now() > (state.autoBattleCooldownUntil || 0)) {
+          state.autoBattleCooldownUntil = Date.now() + 2600;
+          moveInput.forward = false;
+          moveInput.backward = false;
+          moveInput.left = false;
+          moveInput.right = false;
+          triggerEntityInteraction(nearest);
+        }
+      } else {
+        ring.classList.remove("scale-125", "border-yellow-300", "bg-amber-400/25");
+        label.classList.add("opacity-0");
+        bigLabel.textContent = "互動 / 挑戰";
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 十二、全班 MQTT 即時連線與多端同步
+     * =====================================================================
+     */
+    function connectClassroomMQTT() {
+      const statusBadges = [
+        document.getElementById("mqtt-status"),
+        document.getElementById("teacher-mqtt-status")
+      ];
+
+      // 偵測沙盒預覽環境，若無法連外部 WebSocket 則優雅降級為單機模式並自動開啟模擬同學
+      const isSandboxed = window.location.protocol === "about:" || window.location.protocol === "blob:";
+      if (isSandboxed || typeof mqtt === "undefined") {
+        statusBadges.forEach(el => {
+          if (el) {
+            el.textContent = "🟡 單機預覽模式";
+            el.className = "text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-950 text-amber-300 border border-amber-500/40";
+          }
+        });
+        if (state.role === "student" && !state.demoBotsEnabled) {
+          toggleDemoBots(true);
+        }
+        return;
+      }
+
+      try {
+        const brokerUrl = "wss://broker.emqx.io:8084/mqtt";
+        const clientId = "whes0402_d3d_" + state.playerId + "_" + Date.now();
+        mqttClient = mqtt.connect(brokerUrl, {
+          clientId,
+          clean: true,
+          connectTimeout: 5000,
+          reconnectPeriod: 4000
+        });
+
+        const baseTopic = `whes0402/dungeon3d/${state.roomId}`;
+
+        mqttClient.on("connect", () => {
+          mqttConnected = true;
+          statusBadges.forEach(el => {
+            if (el) {
+              el.textContent = "🟢 全班已連線";
+              el.className = "text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-500/40";
+            }
+          });
+          mqttClient.subscribe(`${baseTopic}/#`);
+          if (state.role === "student") {
+            broadcastProgress();
+            broadcastPositionOnly();
+            // 通知同房號其他在線同學立即回報一次座標，確保雙開或晚進房都能秒見彼此
+            mqttClient.publish(`${baseTopic}/ping`, JSON.stringify({ playerId: state.playerId, ts: Date.now() }));
+          }
+        });
+
+        mqttClient.on("message", (topic, payload) => {
+          try {
+            const data = JSON.parse(payload.toString());
+            if (topic.endsWith("/ping")) {
+              if (data.playerId !== state.playerId && state.role === "student" && state.started) {
+                broadcastProgress();
+                broadcastPositionOnly();
+              }
+            } else if (topic.endsWith("/progress")) {
+              if (data.playerId === state.playerId) return;
+              state.remoteStudents[data.playerId] = {
+                ...state.remoteStudents[data.playerId],
+                ...data,
+                updatedAt: Date.now()
+              };
+              updateRaceLeaderBanner();
+              if (state.role === "teacher") renderTeacherDashboard();
+            } else if (topic.endsWith("/pos")) {
+              if (data.playerId === state.playerId) return;
+              state.remoteStudents[data.playerId] = {
+                ...state.remoteStudents[data.playerId],
+                ...data,
+                updatedAt: Date.now()
+              };
+            } else if (topic.endsWith("/chat")) {
+              if (data.playerId === state.playerId) return;
+              // 若收到同層同學聊天但尚未建立座標紀錄，先補上預設位置確保頭頂對話氣泡也能顯示
+              if (!state.remoteStudents[data.playerId]) {
+                state.remoteStudents[data.playerId] = {
+                  playerId: data.playerId,
+                  name: data.sender,
+                  avatarId: data.avatarId,
+                  floor: data.floor,
+                  x: CELL_SIZE,
+                  z: CELL_SIZE,
+                  yaw: 0,
+                  updatedAt: Date.now()
+                };
+              }
+              receiveChatMessage(data);
+            } else if (topic.endsWith("/wrong")) {
+              if (!state.wrongStats[data.qId]) {
+                state.wrongStats[data.qId] = { qId: data.qId, q: data.q, count: 0 };
+              }
+              state.wrongStats[data.qId].count++;
+              if (state.role === "teacher") renderTeacherDashboard();
+            } else if (topic.endsWith("/reset")) {
+              if (state.role === "student") {
+                showToast("📢 老師已重置本局比賽，即將重新載入大廳！");
+                setTimeout(() => location.reload(), 1200);
+              }
+            }
+          } catch (err) {}
+        });
+      } catch (e) {
+        statusBadges.forEach(el => {
+          if (el) el.textContent = "🟡 單機離線模式";
+        });
+      }
+    }
+
+    function broadcastPositionOnly() {
+      if (!state.started || state.finished || state.role !== "student") return;
+      if (mqttClient && mqttConnected) {
+        const payload = {
+          playerId: state.playerId,
+          name: state.playerName,
+          avatarId: state.avatarId,
+          floor: state.floor,
+          x: Number(player3D.pos.x.toFixed(2)),
+          z: Number(player3D.pos.z.toFixed(2)),
+          yaw: Number(player3D.yaw.toFixed(2))
+        };
+        mqttClient.publish(`whes0402/dungeon3d/${state.roomId}/pos`, JSON.stringify(payload));
+      }
+    }
+
+    function broadcastProgress() {
+      const acc = state.attempts > 0 ? Math.round((state.corrects / state.attempts) * 100) : 100;
+      const myData = {
+        playerId: state.playerId,
+        name: state.playerName,
+        avatarId: state.avatarId,
+        floor: state.floor,
+        kills: state.kills,
+        hasKey: state.hasKey,
+        hp: state.hp,
+        finished: state.finished,
+        finishSec: state.elapsedSec,
+        acc,
+        x: Number(player3D.pos.x.toFixed(2)),
+        z: Number(player3D.pos.z.toFixed(2)),
+        yaw: Number(player3D.yaw.toFixed(2))
+      };
+      state.remoteStudents[state.playerId] = { ...myData, updatedAt: Date.now() };
+      updateRaceLeaderBanner();
+
+      if (mqttClient && mqttConnected) {
+        const topic = `whes0402/dungeon3d/${state.roomId}/progress`;
+        mqttClient.publish(topic, JSON.stringify(myData));
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 十二之二、教室即時對話與 3D 頭頂對話氣泡系統
+     * =====================================================================
+     */
+    let chatCollapsed = false;
+
+    function toggleChatPanel() {
+      sfxClick();
+      chatCollapsed = !chatCollapsed;
+      const body = document.getElementById("chat-panel-body");
+      const arrow = document.getElementById("chat-toggle-arrow");
+      if (chatCollapsed) {
+        body.classList.add("hidden");
+        arrow.textContent = "▲ 展開";
+      } else {
+        body.classList.remove("hidden");
+        arrow.textContent = "▼ 收合";
+      }
+    }
+
+    function sanitizeChatText(raw) {
+      let clean = raw.trim().slice(0, 36);
+      // 基礎國小課堂友善詞彙過濾
+      const blocked = ["笨蛋", "白痴", "智障", "去死", "幹", "靠北", "廢物", "垃圾"];
+      blocked.forEach(w => {
+        if (clean.includes(w)) clean = clean.replaceAll(w, "***");
+      });
+      return clean;
+    }
+
+    function sendQuickChat(text) {
+      sendChatMessage(text);
+    }
+
+    function handleChatFormSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById("chat-text-input");
+      const val = input.value;
+      if (!val.trim()) return;
+      sendChatMessage(val);
+      input.value = "";
+    }
+
+    function sendChatMessage(rawText) {
+      const cleanMsg = sanitizeChatText(rawText);
+      if (!cleanMsg) return;
+      sfxClick();
+
+      const chatData = {
+        playerId: state.playerId,
+        sender: state.playerName,
+        avatarId: state.avatarId,
+        floor: state.floor,
+        msg: cleanMsg
+      };
+
+      receiveChatMessage(chatData);
+
+      if (mqttClient && mqttConnected) {
+        mqttClient.publish(`whes0402/dungeon3d/${state.roomId}/chat`, JSON.stringify(chatData));
+      }
+    }
+
+    function receiveChatMessage(data) {
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+      const entry = { ...data, timeStr };
+      state.chatHistory.push(entry);
+      if (state.chatHistory.length > 40) state.chatHistory.shift();
+
+      // 1. 若發話者是同樓層同學，在他的 3D 頭頂彈出對話氣泡！
+      if (data.playerId !== state.playerId && data.floor === state.floor) {
+        showSpeechBubbleAboveClassmate(data.playerId, data.msg);
+      }
+
+      // 2. 更新學生左下角聊天紀錄列表
+      const listEl = document.getElementById("chat-messages-list");
+      if (listEl) {
+        const av = AVATAR_STYLES.find(a => a.id === data.avatarId) || AVATAR_STYLES[0];
+        const row = document.createElement("div");
+        row.className = "leading-snug break-words";
+        row.innerHTML = `<span class="text-slate-400">[${data.floor}F]</span> <span class="font-black" style="color:${av.css}">${av.icon} ${data.sender}：</span><span class="text-white">${data.msg}</span>`;
+        listEl.appendChild(row);
+        listEl.scrollTop = listEl.scrollHeight;
+      }
+
+      // 3. 更新老師大螢幕即時對話紀錄
+      const teacherFeed = document.getElementById("teacher-chat-feed");
+      if (teacherFeed) {
+        if (state.chatHistory.length === 1) teacherFeed.innerHTML = "";
+        const av = AVATAR_STYLES.find(a => a.id === data.avatarId) || AVATAR_STYLES[0];
+        const row = document.createElement("div");
+        row.className = "leading-snug border-b border-slate-800/80 pb-1";
+        row.innerHTML = `<span class="text-slate-500">${timeStr}</span> <span class="px-1.5 py-0.2 rounded bg-slate-800 text-amber-300 font-bold">${data.floor}F</span> <span class="font-black" style="color:${av.css}">${data.sender}：</span><span class="text-slate-100">${data.msg}</span>`;
+        teacherFeed.appendChild(row);
+        teacherFeed.scrollTop = teacherFeed.scrollHeight;
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 九、控制綁定 (鍵盤、平板觸控滑動轉向、點擊 3D 物件、方向鍵長按)
+     * =====================================================================
+     */
+    function setupControls() {
+      const container = document.getElementById("canvas-container");
+      let dragging = false;
+      let prevX = 0, prevY = 0;
+      let moveDist = 0;
+
+      container.addEventListener("pointerdown", (e) => {
+        if (!state.started || state.finished || state.role !== "student") return;
+        dragging = true;
+        prevX = e.clientX;
+        prevY = e.clientY;
+        moveDist = 0;
+      });
+
+      container.addEventListener("pointermove", (e) => {
+        if (!state.started || state.finished || state.role !== "student") return;
+        if (dragging) {
+          const dx = e.clientX - prevX;
+          const dy = e.clientY - prevY;
+          moveDist += Math.hypot(dx, dy);
+          player3D.yaw -= dx * 0.0045;
+          player3D.pitch = Math.max(-0.55, Math.min(0.55, player3D.pitch - dy * 0.0032));
+          prevX = e.clientX;
+          prevY = e.clientY;
+        }
+      });
+
+      container.addEventListener("pointerup", (e) => {
+        if (!state.started || state.finished || state.role !== "student") return;
+        dragging = false;
+        // 放寬平板指腹點擊判定 (<= 28px 視為點擊)
+        if (moveDist <= 28) {
+          handleCanvasClick(e.clientX, e.clientY);
+        }
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (!state.started || state.finished || state.role !== "student") return;
+        if (!document.getElementById("battle-modal").classList.contains("hidden")) return;
+
+        switch (e.key) {
+          case "w": case "W": case "ArrowUp": moveInput.forward = true; break;
+          case "s": case "S": case "ArrowDown": moveInput.backward = true; break;
+          case "a": case "A": case "ArrowLeft": moveInput.left = true; break;
+          case "d": case "D": case "ArrowRight": moveInput.right = true; break;
+          case " ": case "Enter":
+            e.preventDefault();
+            interactFrontTarget();
+            break;
+        }
+      });
+
+      window.addEventListener("keyup", (e) => {
+        switch (e.key) {
+          case "w": case "W": case "ArrowUp": moveInput.forward = false; break;
+          case "s": case "S": case "ArrowDown": moveInput.backward = false; break;
+          case "a": case "A": case "ArrowLeft": moveInput.left = false; break;
+          case "d": case "D": case "ArrowRight": moveInput.right = false; break;
+        }
+      });
+
+      bindPadButton("ctrl-forward", "forward");
+      bindPadButton("ctrl-backward", "backward");
+      bindPadButton("ctrl-left", "left");
+      bindPadButton("ctrl-right", "right");
+    }
+
+    function bindPadButton(id, key) {
+      const el = document.getElementById(id);
+      const down = (e) => { e.preventDefault(); moveInput[key] = true; el.classList.add("active"); };
+      const up = (e) => { e.preventDefault(); moveInput[key] = false; el.classList.remove("active"); };
+      el.addEventListener("pointerdown", down);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointerleave", up);
+      el.addEventListener("pointercancel", up);
+    }
+
+    function handleCanvasClick(clientX, clientY) {
+      mouseVec.x = (clientX / window.innerWidth) * 2 - 1;
+      mouseVec.y = -(clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(mouseVec, camera);
+
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
+      if (hits.length > 0 && hits[0].distance <= 9.5) {
+        const entId = hits[0].object.userData.entityId;
+        const ent = currentMaze.entities.find(e => e.id === entId && !e.defeated);
+        if (ent) {
+          triggerEntityInteraction(ent);
+          return;
+        }
+      }
+      interactFrontTarget();
+    }
+
+    function interactFrontTarget() {
+      if (!state.started || state.finished) return;
+      let nearest = null;
+      let minDist = 4.2;
+      for (const ent of currentMaze.entities) {
+        if (ent.defeated) continue;
+        const d = Math.hypot(player3D.pos.x - ent.gx * CELL_SIZE, player3D.pos.z - ent.gz * CELL_SIZE);
+        if (d < minDist) {
+          minDist = d;
+          nearest = ent;
+        }
+      }
+      if (nearest) {
+        triggerEntityInteraction(nearest);
+      } else {
+        sfxClick();
+        showToast("🧭 附近沒有可互動的怪物或機關，請繼續往前探索迷宮！");
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 十、戰鬥、鑰匙開啟、樓層傳送與 25 題答題邏輯
+     * =====================================================================
+     */
+    function triggerEntityInteraction(ent) {
+      const cfg = FLOOR_CONFIGS[state.floor - 1];
+
+      if (ent.type === "gate") {
+        if (state.hasKey) {
+          sfxDoor();
+          ent.defeated = true;
+          state.gateUnlocked = true;
+          if (ent.mesh) ent.mesh.visible = false;
+          showToast(`🔓 你使用了【${cfg.keyName}】打開了${cfg.gateName}！快衝向傳送陣！`);
+          broadcastProgress();
+        } else {
+          sfxWrong();
+          showToast(`🔒 需要先打敗迷宮中的【${cfg.guardian.name}】取得「${cfg.keyName}」才能開門！`);
+        }
+        return;
+      }
+
+      if (ent.type === "portal") {
+        sfxDoor();
+        ent.defeated = true;
+        advanceToNextFloor();
+        return;
+      }
+
+      // 怪物、鑰匙守衛、傳說大寶箱 -> 開啟自然答題戰鬥視窗
+      openBattleQuiz(ent);
+    }
+
+    function getNextQuestion() {
+      if (state.questionQueue.length === 0) {
+        state.questionQueue = [...QUIZ_BANK].sort(() => Math.random() - 0.5);
+      }
+      return state.questionQueue.pop();
+    }
+
+    function openBattleQuiz(ent) {
+      sfxClick();
+      const qObj = getNextQuestion();
+      state.activeBattle = { ent, qObj };
+      state.questionStartTime = Date.now();
+
+      const cfg = FLOOR_CONFIGS[state.floor - 1];
+      document.getElementById("battle-enemy-icon").textContent = ent.icon;
+      document.getElementById("battle-enemy-name").textContent = ent.name;
+
+      let tagText = `第 ${state.floor} 層・迷宮怪物`;
+      if (ent.type === "guardian") tagText = `🔑 鑰匙守衛（擊敗可獲得 ${cfg.keyName}）`;
+      if (ent.type === "treasure") tagText = `👑 最終守護謎題（答對立即奪得傳說寶藏！）`;
+      document.getElementById("battle-enemy-tag").textContent = tagText;
+
+      document.getElementById("battle-q-number").textContent = `⚡ 國小四上自然・好玩的電路（題號 #${qObj.id}）`;
+      document.getElementById("battle-question").textContent = qObj.q;
+
+      const fb = document.getElementById("battle-feedback");
+      fb.classList.add("hidden");
+      fb.innerHTML = "";
+
+      const optContainer = document.getElementById("battle-options");
+      optContainer.innerHTML = "";
+      const labels = ["①", "②", "③", "④"];
+
+      qObj.opts.forEach((optText, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "w-full text-left p-3.5 rounded-2xl bg-slate-800 hover:bg-amber-900/60 border-2 border-slate-600 hover:border-amber-400 text-white font-bold text-sm md:text-base transition flex items-center gap-3 active:scale-99 cursor-pointer";
+        btn.innerHTML = `
+          <span class="w-8 h-8 rounded-xl bg-amber-400/20 border border-amber-400/60 text-amber-300 font-black flex items-center justify-center shrink-0">${labels[idx]}</span>
+          <span>${optText}</span>
+        `;
+        btn.onclick = () => submitBattleAnswer(idx, btn);
+        optContainer.appendChild(btn);
+      });
+
+      document.getElementById("battle-modal").classList.remove("hidden");
+    }
+
+    function submitBattleAnswer(chosenIdx, btnEl) {
+      if (!state.activeBattle) return;
+      const { ent, qObj } = state.activeBattle;
+      const elapsedSec = (Date.now() - state.questionStartTime) / 1000;
+
+      // 鎖定所有選項按鈕
+      document.querySelectorAll("#battle-options button").forEach(b => b.disabled = true);
+      state.attempts++;
+
+      const fb = document.getElementById("battle-feedback");
+      fb.classList.remove("hidden");
+
+      if (chosenIdx === qObj.ans) {
+        // 答對一擊必殺！
+        sfxHit();
+        state.corrects++;
+        btnEl.className = "w-full text-left p-3.5 rounded-2xl bg-emerald-800/85 border-2 border-emerald-400 text-white font-black text-sm md:text-base flex items-center gap-3";
+
+        // 5 秒內答對發放極速獎勵道具
+        let bonusMsg = "";
+        if (elapsedSec <= 5.0) {
+          const roll = Math.random();
+          if (roll < 0.45) {
+            state.speedBoostUntil = Date.now() + 18000;
+            bonusMsg = "⚡ 極速答對（" + elapsedSec.toFixed(1) + "秒）！獲得【疾風加速鞋 18秒】！";
+          } else if (roll < 0.78 && state.hp < state.maxHp) {
+            state.hp = Math.min(state.maxHp, state.hp + 1);
+            bonusMsg = "❤️ 極速答對（" + elapsedSec.toFixed(1) + "秒）！獲得【生命回復藥水 +1 HP】！";
+          } else {
+            // 寶藏羅盤：揭開周圍 5 格迷霧
+            const gx = Math.round(player3D.pos.x / CELL_SIZE);
+            const gz = Math.round(player3D.pos.z / CELL_SIZE);
+            for (let dz = -5; dz <= 5; dz++) {
+              for (let dx = -5; dx <= 5; dx++) {
+                const nx = gx + dx, nz = gz + dz;
+                if (nx >= 0 && nx < currentMaze.size && nz >= 0 && nz < currentMaze.size) {
+                  currentMaze.explored[nz][nx] = true;
+                }
+              }
+            }
+            bonusMsg = "🧭 極速答對（" + elapsedSec.toFixed(1) + "秒）！觸發【寶藏羅盤】照亮周圍迷宮！";
+          }
+        }
+
+        ent.defeated = true;
+        if (ent.mesh) ent.mesh.visible = false;
+
+        if (ent.type === "monster" || ent.type === "guardian") {
+          state.kills++;
+        }
+
+        const cfg = FLOOR_CONFIGS[state.floor - 1];
+        if (ent.type === "guardian") {
+          state.hasKey = true;
+          bonusMsg = `🔑 恭喜獲得【${cfg.keyName}】！快去開啟「${cfg.gateName}」吧！`;
+        }
+
+        fb.className = "rounded-2xl p-3.5 text-xs md:text-sm font-bold leading-relaxed mt-3.5 bg-emerald-950/90 border-2 border-emerald-400 text-emerald-100";
+        fb.innerHTML = `
+          <div class="text-base font-black text-emerald-300 mb-1">⚔️ 一擊必殺！擊敗了【${ent.name}】！</div>
+          ${bonusMsg ? `<div class="text-amber-300 font-black mb-1">${bonusMsg}</div>` : ""}
+          <div>💡 觀念解析：${qObj.exp}</div>
+        `;
+
+        updateStudentHud();
+        broadcastProgress();
+
+        setTimeout(() => {
+          document.getElementById("battle-modal").classList.add("hidden");
+          state.activeBattle = null;
+
+          if (ent.type === "treasure") {
+            completeDungeonRace();
+          } else if (bonusMsg) {
+            showToast(bonusMsg);
+          }
+        }, 1650);
+
+      } else {
+        // 答錯扣 1 HP 並顯示正確解析
+        sfxWrong();
+        state.hp = Math.max(0, state.hp - 1);
+        updateStudentHud();
+        broadcastWrongAnswer(qObj);
+        broadcastProgress();
+
+        btnEl.className = "w-full text-left p-3.5 rounded-2xl bg-rose-900/85 border-2 border-rose-500 text-white font-bold text-sm md:text-base flex items-center gap-3";
+        const card = document.getElementById("battle-card");
+        card.classList.remove("animate-shake");
+        void card.offsetWidth;
+        card.classList.add("animate-shake");
+
+        const correctText = qObj.opts[qObj.ans];
+        fb.className = "rounded-2xl p-3.5 text-xs md:text-sm font-bold leading-relaxed mt-3.5 bg-rose-950/95 border-2 border-rose-400 text-rose-100";
+
+        if (state.hp <= 0) {
+          // 體力歸零送回本層入口休整 2.5 秒並恢復 3 顆愛心
+          fb.innerHTML = `
+            <div class="text-base font-black text-rose-300 mb-1">💫 體力耗盡！正在傳送回本層入口恢復體力...</div>
+            <div class="text-amber-200 mb-1">✅ 正確答案：${correctText}</div>
+            <div>💡 觀念解析：${qObj.exp}</div>
+          `;
+          setTimeout(() => {
+            document.getElementById("battle-modal").classList.add("hidden");
+            state.activeBattle = null;
+            state.hp = 3;
+            state.autoBattleCooldownUntil = Date.now() + 1800;
+            player3D.pos.set(CELL_SIZE, 1.85, CELL_SIZE);
+            updateStudentHud();
+            showToast("❤️ 已在迷宮入口恢復 3 顆愛心，繼續出發尋寶吧！");
+          }, 2400);
+        } else {
+          fb.innerHTML = `
+            <div class="text-base font-black text-rose-300 mb-1">⚠️ 答錯了，受到怪物反擊（生命 -1）！</div>
+            <div class="text-amber-200 mb-1">✅ 正確答案：${correctText}</div>
+            <div class="mb-2.5">💡 觀念解析：${qObj.exp}</div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="retryWithNewQuestion()" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs md:text-sm shadow cursor-pointer">
+                🔄 換一題繼續戰鬥！
+              </button>
+              <button type="button" onclick="retreatFromBattle()" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-bold text-xs md:text-sm shadow cursor-pointer">
+                🏃 暫時後退
+              </button>
+            </div>
+          `;
+        }
+      }
+    }
+
+    function retreatFromBattle() {
+      sfxClick();
+      document.getElementById("battle-modal").classList.add("hidden");
+      state.activeBattle = null;
+      // 給予 3.5 秒緩衝時間讓玩家轉身離開，不會立刻又被同一隻怪物吸進戰鬥
+      state.autoBattleCooldownUntil = Date.now() + 3500;
+    }
+
+    function retryWithNewQuestion() {
+      if (!state.activeBattle) return;
+      openBattleQuiz(state.activeBattle.ent);
+    }
+
+    /**
+     * 進入下一層 3D 地下城迷宮 (1F -> 2F -> 3F)
+     */
+    function advanceToNextFloor() {
+      if (state.floor >= 3) return;
+      state.floor++;
+      state.hasKey = false;
+      state.gateUnlocked = false;
+      state.hp = Math.min(state.maxHp, state.hp + 1); // 過層獎勵 +1 HP
+
+      generateFloorMaze(state.floor);
+      buildFloor3DScene(state.floor);
+      updateStudentHud();
+      broadcastProgress();
+
+      const cfg = FLOOR_CONFIGS[state.floor - 1];
+      showToast(`🎉 成功進入【${cfg.name}】！生命回復 +1，快尋找新的鑰匙守衛！`);
+    }
+
+    /**
+     * 奪得第 3 層傳說大寶箱，完成整場競速！
+     */
+    function completeDungeonRace() {
+      state.finished = true;
+      sfxVictory();
+      if (timerHandle) clearInterval(timerHandle);
+
+      const m = String(Math.floor(state.elapsedSec / 60)).padStart(2, "0");
+      const s = String(state.elapsedSec % 60).padStart(2, "0");
+      const acc = state.attempts > 0 ? Math.round((state.corrects / state.attempts) * 100) : 100;
+
+      document.getElementById("win-stat-time").textContent = `${m}:${s}`;
+      document.getElementById("win-stat-kills").textContent = `${state.kills} 隻`;
+      document.getElementById("win-stat-acc").textContent = `${acc}%`;
+
+      document.getElementById("student-hud").classList.add("hidden");
+      document.getElementById("crosshair").classList.add("hidden");
+      document.getElementById("victory-modal").classList.remove("hidden");
+
+      broadcastProgress();
+    }
+
+    /**
+     * =====================================================================
+     * 十一、HUD 狀態更新與計時器
+     * =====================================================================
+     */
+    function updateStudentHud() {
+      const cfg = FLOOR_CONFIGS[state.floor - 1];
+      document.getElementById("hud-floor-badge").textContent = cfg.badgeText;
+      document.getElementById("minimap-floor-label").textContent = `${state.floor}F`;
+      document.getElementById("hud-kills").textContent = state.kills;
+
+      // 繪製愛心血量
+      let heartsHtml = "";
+      for (let i = 0; i < state.maxHp; i++) {
+        heartsHtml += i < state.hp ? "❤️" : "🖤";
+      }
+      document.getElementById("hud-hearts").innerHTML = heartsHtml;
+
+      // 鑰匙狀態
+      const keyEl = document.getElementById("hud-key-badge");
+      if (state.hasKey) {
+        keyEl.textContent = `🔑 ${cfg.keyName}`;
+        keyEl.className = "px-2 py-0.5 rounded-lg bg-amber-500/25 border border-amber-400 text-amber-300 font-black";
+      } else {
+        keyEl.textContent = "🔑 鑰匙：未取得";
+        keyEl.className = "px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-400";
+      }
+    }
+
+    function showToast(msg) {
+      document.getElementById("hud-toast-text").textContent = msg;
+    }
+
+    function startMatchTimer() {
+      if (timerHandle) clearInterval(timerHandle);
+      timerHandle = setInterval(() => {
+        if (!state.started || state.finished) return;
+        state.elapsedSec++;
+        const m = String(Math.floor(state.elapsedSec / 60)).padStart(2, "0");
+        const s = String(state.elapsedSec % 60).padStart(2, "0");
+        document.getElementById("hud-timer").textContent = `⏱️ ${m}:${s}`;
+      }, 1000);
+    }
+
+    function broadcastWrongAnswer(qObj) {
+      if (!state.wrongStats[qObj.id]) {
+        state.wrongStats[qObj.id] = { qId: qObj.id, q: qObj.q, count: 0 };
+      }
+      state.wrongStats[qObj.id].count++;
+
+      if (mqttClient && mqttConnected) {
+        const topic = `whes0402/dungeon3d/${state.roomId}/wrong`;
+        mqttClient.publish(topic, JSON.stringify({ qId: qObj.id, q: qObj.q }));
+      }
+    }
+
+    function updateRaceLeaderBanner() {
+      const list = Object.values(state.remoteStudents);
+      if (list.length === 0) return;
+
+      // 排序規則：已通關優先（耗時越短越前）-> 樓層越高越前 -> 擊敗怪物越多越前
+      list.sort((a, b) => {
+        if (a.finished !== b.finished) return a.finished ? -1 : 1;
+        if (a.finished && b.finished) return a.finishSec - b.finishSec;
+        if (b.floor !== a.floor) return b.floor - a.floor;
+        return b.kills - a.kills;
+      });
+
+      const top = list[0];
+      const finishedCnt = list.filter(s => s.finished).length;
+      const banner = document.getElementById("race-leader-banner");
+
+      if (top.finished) {
+        const m = String(Math.floor(top.finishSec / 60)).padStart(2, "0");
+        const s = String(Math.floor(top.finishSec % 60)).padStart(2, "0");
+        banner.textContent = `👑 冠軍已誕生：【${top.name}】(${m}:${s} 奪寶)｜全班已通關 ${finishedCnt} 人`;
+      } else {
+        banner.textContent = `🏆 目前領先：【${top.name}】（第 ${top.floor} 層・擊敗 ${top.kills} 怪）｜共 ${list.length} 人尋寶中`;
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 十三、老師大螢幕監控畫面渲染與重置控制
+     * =====================================================================
+     */
+    function renderTeacherDashboard() {
+      const allStudents = Object.values(state.remoteStudents);
+      document.getElementById("teacher-online-count").textContent = `在線探險家：${allStudents.length} 人`;
+
+      // 1. 排序並渲染前 3 名已通關頒獎台
+      const finishers = allStudents
+        .filter(s => s.finished)
+        .sort((a, b) => a.finishSec - b.finishSec);
+
+      document.getElementById("teacher-finished-count").textContent = `已通關：${finishers.length} 人`;
+
+      const podiumGrid = document.getElementById("teacher-podium-grid");
+      podiumGrid.innerHTML = "";
+      const medals = [
+        { rank: "🥇 第一名・傳說尋寶王", border: "border-yellow-400", bg: "from-yellow-500/25 to-slate-900" },
+        { rank: "🥈 第二名・黃金大祭司", border: "border-slate-300", bg: "from-slate-400/20 to-slate-900" },
+        { rank: "🥉 第三名・秘境探險家", border: "border-amber-600", bg: "from-amber-700/25 to-slate-900" }
+      ];
+
+      for (let i = 0; i < 3; i++) {
+        const st = finishers[i];
+        const m = medals[i];
+        const card = document.createElement("div");
+        card.className = `rounded-2xl p-4 border-2 ${m.border} bg-gradient-to-b ${m.bg} text-center`;
+        if (st) {
+          const mm = String(Math.floor(st.finishSec / 60)).padStart(2, "0");
+          const ss = String(Math.floor(st.finishSec % 60)).padStart(2, "0");
+          card.innerHTML = `
+            <div class="text-xs font-black text-amber-300 mb-1">${m.rank}</div>
+            <div class="text-xl font-black text-white truncate">${st.name}</div>
+            <div class="text-sm font-black text-emerald-300 mt-1">⏱️ ${mm}:${ss} 奪寶</div>
+            <div class="text-xs text-slate-300 mt-0.5">⚔️ ${st.kills} 怪｜🎯 答對率 ${st.acc}%</div>
+          `;
+        } else {
+          card.innerHTML = `
+            <div class="text-xs font-black text-slate-400 mb-1">${m.rank}</div>
+            <div class="text-base font-bold text-slate-500 py-3">虛位以待中...</div>
+          `;
+        }
+        podiumGrid.appendChild(card);
+      }
+
+      // 2. 渲染全班探險進度卡片
+      const sortedAll = [...allStudents].sort((a, b) => {
+        if (a.finished !== b.finished) return a.finished ? -1 : 1;
+        if (a.finished && b.finished) return a.finishSec - b.finishSec;
+        if (b.floor !== a.floor) return b.floor - a.floor;
+        return b.kills - a.kills;
+      });
+
+      const listEl = document.getElementById("teacher-student-list");
+      if (sortedAll.length === 0) {
+        listEl.innerHTML = `<div class="col-span-full text-center text-slate-400 py-8 text-sm">等待學生掃描 QR Code 或輸入房號加入迷宮尋寶...</div>`;
+      } else {
+        listEl.innerHTML = sortedAll.map(st => {
+          const av = AVATAR_STYLES.find(a => a.id === st.avatarId) || AVATAR_STYLES[0];
+          const statusBadge = st.finished
+            ? `<span class="px-2 py-0.5 rounded bg-emerald-500 text-slate-950 font-black text-[11px]">👑 已奪寶通關</span>`
+            : `<span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 font-black text-[11px]">第 ${st.floor} 層探險中</span>`;
+
+          return `
+            <div class="bg-slate-950 border border-slate-700 rounded-2xl p-3 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-10 h-10 rounded-xl ${av.bg} ${av.text} flex items-center justify-center text-xl shrink-0 font-black">${av.icon}</div>
+                <div class="min-w-0">
+                  <div class="font-black text-white text-sm truncate">${st.name}</div>
+                  <div class="text-[11px] text-slate-300">⚔️ ${st.kills} 怪｜${st.hasKey ? "🔑 有鑰匙" : "🔒 尋鑰中"}｜❤️ ${st.hp}/5</div>
+                </div>
+              </div>
+              <div class="shrink-0 text-right">
+                ${statusBadge}
+                <div class="text-[10px] text-slate-400 mt-1">答對率 ${st.acc}%</div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      // 3. 渲染全班易錯題目統計
+      const wrongList = Object.values(state.wrongStats).sort((a, b) => b.count - a.count);
+      const wrongEl = document.getElementById("teacher-wrong-stats");
+      if (wrongList.length === 0) {
+        wrongEl.innerHTML = `<div class="text-center text-slate-400 py-8">尚無答錯紀錄，學生開始打怪答題後將自動統計易錯題！</div>`;
+      } else {
+        wrongEl.innerHTML = wrongList.slice(0, 8).map(item => `
+          <div class="bg-slate-950 border border-rose-500/40 rounded-xl p-3">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs font-black text-rose-300">題號 #${item.qId}</span>
+              <span class="px-2 py-0.5 rounded-full bg-rose-600 text-white font-black text-[11px]">全班累計錯 ${item.count} 次</span>
+            </div>
+            <div class="text-slate-200 text-xs leading-relaxed line-clamp-2">${item.q}</div>
+          </div>
+        `).join("");
+      }
+    }
+
+    function teacherResetMatch() {
+      sfxClick();
+      state.remoteStudents = {};
+      state.wrongStats = {};
+      renderTeacherDashboard();
+      if (mqttClient && mqttConnected) {
+        mqttClient.publish(`whes0402/dungeon3d/${state.roomId}/reset`, JSON.stringify({ resetAt: Date.now() }));
+      }
+    }
+
+    /**
+     * =====================================================================
+     * 十四、大廳 UI、QR Code 產生器與老師題庫預覽彈窗
+     * =====================================================================
+     */
+    function initLobbyUI() {
+      // 解析網址 ?room= 參數
+      const params = new URLSearchParams(window.location.search);
+      const urlRoom = params.get("room");
+      if (urlRoom) {
+        document.getElementById("input-room").value = urlRoom;
+      }
+
+      // 渲染 6 款探險家徽章選擇按鈕
+      const picker = document.getElementById("avatar-picker");
+      AVATAR_STYLES.forEach((av) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.id = `av-btn-${av.id}`;
+        btn.className = `py-2 px-1 rounded-xl border-2 text-center transition cursor-pointer flex flex-col items-center ${
+          av.id === state.avatarId
+            ? "bg-amber-500/25 border-amber-400 text-amber-200"
+            : "bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500"
+        }`;
+        btn.innerHTML = `<span class="text-xl">${av.icon}</span><span class="text-[11px] font-black mt-0.5">${av.name}</span>`;
+        btn.onclick = () => {
+          sfxClick();
+          state.avatarId = av.id;
+          AVATAR_STYLES.forEach(item => {
+            const el = document.getElementById(`av-btn-${item.id}`);
+            el.className = `py-2 px-1 rounded-xl border-2 text-center transition cursor-pointer flex flex-col items-center ${
+              item.id === av.id
+                ? "bg-amber-500/25 border-amber-400 text-amber-200"
+                : "bg-slate-900 border-slate-700 text-slate-300 hover:border-slate-500"
+            }`;
+          });
+        };
+        picker.appendChild(btn);
+      });
+
+      updateLobbyQR();
+    }
+
+    function switchLoginRole(role) {
+      sfxClick();
+      state.role = role;
+      const tabStudent = document.getElementById("tab-student");
+      const tabTeacher = document.getElementById("tab-teacher");
+      const studentFields = document.getElementById("student-fields");
+      const studentNameBox = document.getElementById("student-name-box");
+      const teacherFields = document.getElementById("teacher-fields");
+      const startBtn = document.getElementById("btn-start-game");
+
+      if (role === "student") {
+        tabStudent.className = "py-2.5 rounded-xl font-black text-sm md:text-base bg-amber-500 text-slate-950 shadow transition cursor-pointer";
+        tabTeacher.className = "py-2.5 rounded-xl font-black text-sm md:text-base text-slate-300 hover:text-white transition cursor-pointer";
+        studentFields.classList.remove("hidden");
+        studentNameBox.classList.remove("hidden");
+        teacherFields.classList.add("hidden");
+        startBtn.textContent = "🚀 進入 3D 地下城迷宮開始尋寶！";
+      } else {
+        tabTeacher.className = "py-2.5 rounded-xl font-black text-sm md:text-base bg-sky-500 text-slate-950 shadow transition cursor-pointer";
+        tabStudent.className = "py-2.5 rounded-xl font-black text-sm md:text-base text-slate-300 hover:text-white transition cursor-pointer";
+        studentFields.classList.add("hidden");
+        studentNameBox.classList.add("hidden");
+        teacherFields.classList.remove("hidden");
+        startBtn.textContent = "🖥️ 開啟老師大螢幕即時監控儀表板";
+      }
+    }
+
+    function getJoinUrl() {
+      const room = (document.getElementById("input-room").value.trim() || "403");
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", room);
+      return url.toString();
+    }
+
+    function updateLobbyQR() {
+      const room = (document.getElementById("input-room").value.trim() || "403");
+      state.roomId = room;
+      document.getElementById("lobby-room-label").textContent = room;
+
+      const qrBox = document.getElementById("lobby-qrcode");
+      qrBox.innerHTML = "";
+      if (typeof QRCode !== "undefined") {
+        new QRCode(qrBox, {
+          text: getJoinUrl(),
+          width: 132,
+          height: 132,
+          colorDark: "#0f172a",
+          colorLight: "#ffffff"
+        });
+      }
+    }
+
+    function copyJoinLink() {
+      sfxClick();
+      const link = getJoinUrl();
+      const tempInput = document.createElement("input");
+      tempInput.value = link;
+      document.body.appendChild(tempInput);
+      tempInput.select();
+      document.execCommand("copy");
+      document.body.removeChild(tempInput);
+      const btn = event.currentTarget;
+      const oldText = btn.textContent;
+      btn.textContent = "✅ 已複製加入連結！";
+      setTimeout(() => { btn.textContent = oldText; }, 1800);
+    }
+
+    function openTeacherPreview() {
+      sfxClick();
+      const list = document.getElementById("teacher-preview-list");
+      const labels = ["①", "②", "③", "④"];
+      list.innerHTML = QUIZ_BANK.map(item => `
+        <div class="bg-slate-950 border border-slate-700 rounded-2xl p-3.5">
+          <div class="font-black text-amber-300 mb-2">第 ${item.id} 題：${item.q}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs mb-2">
+            ${item.opts.map((opt, idx) => `
+              <div class="px-3 py-1.5 rounded-xl ${
+                idx === item.ans
+                  ? "bg-emerald-900/75 border border-emerald-400 text-emerald-200 font-black"
+                  : "bg-slate-900 text-slate-300 border border-slate-800"
+              }">
+                ${labels[idx]} ${opt} ${idx === item.ans ? "✅" : ""}
+              </div>
+            `).join("")}
+          </div>
+          <div class="text-xs text-sky-300">💡 觀念解析：${item.exp}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("teacher-preview-modal").classList.remove("hidden");
+    }
+
+    function closeTeacherPreview() {
+      sfxClick();
+      document.getElementById("teacher-preview-modal").classList.add("hidden");
+    }
+
+    /**
+     * =====================================================================
+     * 十五、啟動遊戲主流程
+     * =====================================================================
+     */
+    function startGame() {
+      initAudio();
+      sfxHit();
+
+      state.roomId = document.getElementById("input-room").value.trim() || "403";
+      document.getElementById("login-screen").classList.add("hidden");
+
+      if (state.role === "teacher") {
+        // 老師大螢幕監控模式
+        document.getElementById("teacher-room-badge").textContent = `房號：${state.roomId}`;
+        document.getElementById("teacher-qr-room").textContent = state.roomId;
+        const tQrBox = document.getElementById("teacher-qrcode");
+        tQrBox.innerHTML = "";
+        if (typeof QRCode !== "undefined") {
+          new QRCode(tQrBox, {
+            text: getJoinUrl(),
+            width: 120,
+            height: 120,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff"
+          });
+        }
+        document.getElementById("teacher-dashboard").classList.remove("hidden");
+        renderTeacherDashboard();
+        connectClassroomMQTT();
+        return;
+      }
+
+      // 學生 3D 地下城尋寶模式
+      const rawName = document.getElementById("input-name").value.trim();
+      state.playerName = rawName || "01 小勇者";
+      state.started = true;
+      state.finished = false;
+      state.floor = 1;
+      state.hp = 5;
+      state.hasKey = false;
+      state.gateUnlocked = false;
+      state.kills = 0;
+      state.attempts = 0;
+      state.corrects = 0;
+      state.elapsedSec = 0;
+
+      document.getElementById("hud-room-badge").textContent = `房號:${state.roomId}`;
+      document.getElementById("hud-player-name").textContent = state.playerName;
+      document.getElementById("student-hud").classList.remove("hidden");
+      document.getElementById("crosshair").classList.remove("hidden");
+
+      buildFirstPersonSelfEquip();
+      generateFloorMaze(1);
+      buildFloor3DScene(1);
+      updateStudentHud();
+      startMatchTimer();
+      connectClassroomMQTT();
+
+      // 每 3 秒定期向全班廣播一次完整進度，並每 0.45 秒廣播一次 3D 座標讓同學走路超流暢
+      if (broadcastHandle) clearInterval(broadcastHandle);
+      broadcastHandle = setInterval(() => {
+        if (state.started && !state.finished) broadcastProgress();
+      }, 3000);
+
+      if (posBroadcastHandle) clearInterval(posBroadcastHandle);
+      posBroadcastHandle = setInterval(() => {
+        if (state.started && !state.finished) broadcastPositionOnly();
+      }, 450);
+    }
+
+    /**
+     * =====================================================================
+     * 十六、3D 主渲染與動畫迴圈
+     * =====================================================================
+     */
+    const clock = new THREE.Clock();
+
+    function animateLoop() {
+      requestAnimationFrame(animateLoop);
+      const dt = Math.min(clock.getDelta(), 0.1);
+      const elapsed = clock.getElapsedTime();
+
+      // 火把與水晶微光閃爍動畫
+      dynamicLights.forEach((item) => {
+        const s = 0.85 + Math.sin(elapsed * 7 + item.phase) * 0.25;
+        item.mesh.scale.set(s, s, s);
+        item.mesh.rotation.y += dt * 1.5;
+      });
+
+      // 怪物、鑰匙光環、傳送陣與寶箱自轉懸浮動畫
+      currentMaze.entities.forEach((ent, idx) => {
+        if (ent.defeated || !ent.animBody) return;
+
+        if (ent.monsterParts) {
+          const p = ent.monsterParts;
+          // 1. 怪物朝向玩家方向緩慢注視，讓五官與武器正面迎向探險家
+          const dx = player3D.pos.x - ent.gx * CELL_SIZE;
+          const dz = player3D.pos.z - ent.gz * CELL_SIZE;
+          const targetYaw = Math.atan2(dx, dz);
+          p.rig.rotation.y += (targetYaw - p.rig.rotation.y) * Math.min(1, dt * 3.5);
+
+          // 2. 呼吸起伏與漂浮律動
+          const baseScale = p.isBoss ? 1.22 : 1.0;
+          const breathe = 1 + Math.sin(elapsed * 3.4 + idx) * 0.035;
+          p.rig.scale.set(baseScale, baseScale * breathe, baseScale);
+          if (ent.name === "藍電幽靈法師") {
+            p.rig.position.y = Math.sin(elapsed * 3 + idx) * 0.14;
+          }
+
+          // 3. 專屬局部動畫 (翅膀拍動、武器微擺、核心自轉、守衛頭頂大金鑰匙旋轉)
+          if (p.core) p.core.rotation.y += dt * 3.2;
+          if (p.ring) p.ring.rotation.z += dt * 2.5;
+          if (p.weapon) p.weapon.rotation.x = Math.sin(elapsed * 3.2 + idx) * 0.16;
+          if (p.leftWing && p.rightWing) {
+            const flap = Math.sin(elapsed * 4.5 + idx) * 0.24;
+            p.leftWing.rotation.y = flap;
+            p.rightWing.rotation.y = -flap;
+          }
+          if (p.keyObj) {
+            p.keyObj.rotation.y += dt * 2.4;
+            p.keyObj.position.y = 2.75 + Math.sin(elapsed * 3.5) * 0.12;
+          }
+        } else {
+          ent.animBody.rotation.y += dt * 1.8;
+          if (ent.type !== "portal") {
+            ent.animBody.position.y += Math.sin(elapsed * 3 + idx) * 0.002;
+          }
+        }
+      });
+
+      if (floatingParticles) {
+        floatingParticles.rotation.y = elapsed * 0.025;
+      }
+
+      if (state.started && !state.finished && state.role === "student") {
+        updateMovementAndProximity(dt);
+        updateClassmates3D(dt, elapsed);
+        renderMinimap();
+      } else if (!state.started) {
+        // 大廳背景自動緩慢巡航展示 3D 地下城迷宮
+        camera.position.set(
+          (currentMaze.size * CELL_SIZE) / 2 + Math.sin(elapsed * 0.25) * 6,
+          2.6,
+          (currentMaze.size * CELL_SIZE) / 2 + Math.cos(elapsed * 0.25) * 6
+        );
+        camera.lookAt((currentMaze.size * CELL_SIZE) / 2, 1.5, (currentMaze.size * CELL_SIZE) / 2);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+      initLobbyUI();
+      initThreeEngine();
+      generateFloorMaze(1);
+      buildFloor3DScene(1);
+      setupControls();
+      animateLoop();
+    };
+  </script>
+</body>
+</html>
