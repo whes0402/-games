@@ -1,0 +1,2975 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D 迷宮第一人稱槍戰：紅藍寶石爭奪戰（國小國語第11課）</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Three.js r128 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- MQTT.js 全班即時連線 -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <!-- QRCode.js 教室掃碼進房 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- Google Fonts: Noto Sans TC -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #090d16;
+      color: #f8fafc;
+      font-family: 'Noto Sans TC', sans-serif;
+    }
+    #game-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      touch-action: none;
+      z-index: 1;
+    }
+    canvas#threeCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.88); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+    .animate-shake {
+      animation: shake 0.35s ease-in-out;
+    }
+    @keyframes pulseGold {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.75); }
+      50% { box-shadow: 0 0 22px 6px rgba(250, 204, 21, 0.45); }
+    }
+    .pulse-gold {
+      animation: pulseGold 1.5s infinite;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(251, 191, 36, 0.45); border-radius: 9999px; }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================================================
+       1. 3D 迷宮主畫布容器與受傷紅光閃爍遮罩
+       ========================================================================= -->
+  <div id="game-container">
+    <canvas id="threeCanvas"></canvas>
+    <div id="damage-flash" class="fixed inset-0 pointer-events-none bg-rose-600/0 transition-colors duration-150 z-10"></div>
+    <div id="floating-layer" class="fixed inset-0 pointer-events-none overflow-hidden z-10"></div>
+  </div>
+
+  <!-- 第一人稱畫面中央射擊準心 -->
+  <div id="fps-crosshair" class="hidden fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none z-20 flex flex-col items-center">
+    <div id="crosshair-ring" class="w-9 h-9 rounded-full border-2 border-amber-300/85 flex items-center justify-center transition-all duration-100">
+      <div id="crosshair-dot" class="w-1.5 h-1.5 rounded-full bg-amber-300"></div>
+    </div>
+    <div id="crosshair-target-tag" class="hidden mt-1 px-2 py-0.5 rounded-full bg-rose-600/90 text-white text-[10px] font-black shadow">
+      🎯 鎖定目標
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       2. 登入與角色選擇大廳 (Login & Role Lobby)
+       ========================================================================= -->
+  <div id="lobby-screen" class="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-br from-slate-950 via-indigo-950 to-slate-900 p-3 sm:p-5 overflow-y-auto">
+    <div class="w-full max-w-4xl bg-slate-900/95 border-4 border-amber-400 rounded-3xl p-4 sm:p-6 shadow-2xl backdrop-blur-md my-auto">
+      
+      <!-- 標題區 -->
+      <div class="text-center mb-4">
+        <div class="inline-flex flex-wrap items-center justify-center gap-1.5 bg-amber-400 text-slate-950 font-black px-3.5 py-1 rounded-full text-xs sm:text-sm mb-1.5 shadow">
+          <span>📚 國小國語第 11 課</span>
+          <span>•</span>
+          <span>🔫 每開 1 槍＆復活必答題</span>
+          <span>•</span>
+          <span>🏰 3D 第一人稱迷宮</span>
+        </div>
+        <h1 class="text-2xl sm:text-4xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-200 to-orange-400 drop-shadow">
+          ⚔️ 3D 迷宮第一人稱槍戰：紅藍寶石爭奪戰
+        </h1>
+        <p class="text-slate-300 text-xs sm:text-sm mt-1">
+          在石磚火把 3D 迷宮走廊交火，搶奪中央神殿「知識寶石」💎，倒數結束寶石較多的隊伍獲勝！
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <!-- 左側設定區 (8 欄) -->
+        <div class="lg:col-span-8 space-y-3.5">
+          
+          <!-- 房號與暱稱 -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-amber-300 text-xs font-black mb-1">🏫 班級房號 (同房號 100% 相同 3D 迷宮)</label>
+              <input id="input-room" type="text" maxlength="10" value="CLASS11" oninput="updateLobbyQR()"
+                     class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-800 border-2 border-slate-600 focus:border-amber-400 text-white text-lg font-black tracking-widest text-center uppercase outline-none" />
+            </div>
+            <div>
+              <label class="block text-amber-300 text-xs font-black mb-1">🪪 玩家暱稱 (座號與姓名)</label>
+              <input id="input-name" type="text" maxlength="12" placeholder="例如：05 雷電神射手"
+                     class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-800 border-2 border-slate-600 focus:border-amber-400 text-white text-base sm:text-lg font-bold text-center outline-none" />
+            </div>
+          </div>
+
+          <!-- 隊伍與模式選擇 -->
+          <div class="bg-slate-800/80 border border-slate-700 rounded-2xl p-3">
+            <label class="block text-amber-200 text-xs font-black mb-2">🚩 選擇參戰隊伍 / 老師觀戰模式</label>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button type="button" id="team-btn-red" onclick="selectTeam('red')"
+                      class="py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-rose-400 bg-rose-600 text-white shadow transition cursor-pointer">
+                🔴 紅隊（烈焰紅軍）
+              </button>
+              <button type="button" id="team-btn-blue" onclick="selectTeam('blue')"
+                      class="py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-slate-600 bg-slate-900/80 text-sky-300 hover:border-sky-400 transition cursor-pointer">
+                🔵 藍隊（閃電藍軍）
+              </button>
+              <button type="button" id="team-btn-teacher" onclick="selectTeam('teacher')"
+                      class="py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-slate-600 bg-slate-900/80 text-amber-300 hover:border-amber-400 transition cursor-pointer">
+                🖥️ 老師大螢幕觀戰
+              </button>
+            </div>
+          </div>
+
+          <!-- 6 款 3D 探險家角色造型選擇 -->
+          <div id="avatar-selector-panel" class="bg-slate-800/80 border border-slate-700 rounded-2xl p-3">
+            <label class="block text-amber-200 text-xs font-black mb-2">🦸 選擇你的專屬 3D 探險家造型（迷宮遇見彼此清晰可辨）</label>
+            <div id="avatar-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <!-- 由 JS 動態生成 6 款造型卡片 -->
+            </div>
+          </div>
+
+          <!-- AI 機器人補位陪練開關 -->
+          <div class="flex items-center justify-between bg-slate-800/80 border border-slate-700 rounded-2xl px-4 py-2.5">
+            <div>
+              <div class="text-xs sm:text-sm font-black text-emerald-300">🤖 自動加入 AI 機器人隊友／對手</div>
+              <div class="text-[11px] text-slate-400">確保 1 人測試時迷宮內也有紅藍雙方 AI 在走廊巡邏、搶寶石與開火交戰</div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input id="toggle-bots" type="checkbox" checked class="sr-only peer">
+              <div class="w-12 h-6 bg-slate-700 rounded-full peer peer-checked:after:translate-x-6 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+            </label>
+          </div>
+        </div>
+
+        <!-- 右側 QR Code 掃碼進房與題庫檢視區 (4 欄) -->
+        <div class="lg:col-span-4 bg-white text-slate-900 rounded-3xl p-4 shadow-xl border-4 border-amber-300 flex flex-col items-center justify-between text-center">
+          <span class="text-xs font-black px-3 py-1 rounded-full bg-indigo-100 text-indigo-800">
+            📱 平板 / 手機掃碼進房
+          </span>
+          <div id="lobby-qrcode" class="my-2 p-2.5 bg-slate-50 rounded-2xl border-2 border-slate-200 flex items-center justify-center min-h-[152px] min-w-[152px]"></div>
+          <div class="text-xs text-slate-600 font-bold">
+            掃描自動帶入房號 <span id="qr-room-label" class="text-indigo-600 font-black text-sm">CLASS11</span>
+          </div>
+          <div class="w-full space-y-2 mt-2">
+            <button type="button" onclick="copyShareUrl()"
+                    class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-black active:scale-95 transition cursor-pointer">
+              🔗 一鍵複製房間網址
+            </button>
+            <button type="button" onclick="openQuizBankModal()"
+                    class="w-full py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-black active:scale-95 transition cursor-pointer">
+              📖 檢視國語第 11 課題庫 (18題)
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 啟動進入迷宮按鈕 -->
+      <button type="button" onclick="startGame()"
+              class="mt-4 w-full py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 hover:brightness-110 text-slate-950 font-black text-lg sm:text-2xl shadow-xl active:scale-98 transition cursor-pointer">
+        🚀 進入第一人稱 3D 迷宮開戰！
+      </button>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       3. 遊戲內抬頭顯示器 HUD (計分板、雷達小地圖、狀態卡、觸控搖桿與開火鈕)
+       ========================================================================= -->
+  <div id="game-hud" class="hidden fixed inset-0 pointer-events-none z-20">
+    
+    <!-- 頂部中央：紅隊寶石 vs 180秒倒數 vs 藍隊寶石 -->
+    <div class="absolute top-2 left-1/2 -translate-x-1/2 w-[95vw] max-w-xl pointer-events-auto">
+      <div class="bg-slate-950/90 border-2 border-slate-700 rounded-2xl px-3 py-1.5 shadow-2xl backdrop-blur-md">
+        <div class="flex items-center justify-between gap-2">
+          <!-- 紅隊寶石數 -->
+          <div class="flex items-center gap-2 bg-rose-950/90 border-2 border-rose-500 px-3 py-1 rounded-xl min-w-[105px] sm:min-w-[130px]">
+            <span class="text-lg">🔴</span>
+            <div>
+              <div class="text-[10px] font-black text-rose-300 leading-none">紅隊寶石</div>
+              <div id="hud-red-gems" class="text-lg sm:text-2xl font-black text-white leading-tight">0 💎</div>
+            </div>
+          </div>
+
+          <!-- 中央倒數與房號連線 -->
+          <div class="text-center flex-1">
+            <div id="hud-timer" class="text-xl sm:text-2xl font-black text-amber-300 tracking-wider leading-none">03:00</div>
+            <div class="text-[10px] sm:text-[11px] text-slate-300 font-bold mt-0.5 truncate">
+              房號 <span id="hud-room-code" class="text-amber-300">CLASS11</span> • <span id="hud-conn-status" class="text-emerald-400">🟢 連線中</span>
+            </div>
+          </div>
+
+          <!-- 藍隊寶石數 -->
+          <div class="flex items-center justify-end gap-2 bg-sky-950/90 border-2 border-sky-500 px-3 py-1 rounded-xl min-w-[105px] sm:min-w-[130px] text-right">
+            <div>
+              <div class="text-[10px] font-black text-sky-300 leading-none">藍隊寶石</div>
+              <div id="hud-blue-gems" class="text-lg sm:text-2xl font-black text-white leading-tight">0 💎</div>
+            </div>
+            <span class="text-lg">🔵</span>
+          </div>
+        </div>
+
+        <!-- 戰況即時播報條 -->
+        <div id="hud-ticker" class="mt-1 text-[11px] text-center font-bold text-amber-200 bg-slate-900/90 rounded-lg py-0.5 px-2 truncate">
+          📢 衝向迷宮中央「知識寶石神殿」搶寶石！每開 1 槍需答對 1 題上膛！
+        </div>
+      </div>
+    </div>
+
+    <!-- 左上角：學生個人狀態卡 或 老師大螢幕觀戰控制台 -->
+    <div class="absolute top-24 sm:top-3 left-2.5 sm:left-3 flex flex-col gap-2 pointer-events-auto">
+      <!-- 學生個人血量、攜帶寶石、彈倉狀態 -->
+      <div id="student-status-card" class="bg-slate-950/90 border-2 border-slate-700 rounded-2xl p-2.5 sm:p-3 shadow-xl backdrop-blur-md min-w-[168px] sm:min-w-[196px]">
+        <div class="flex items-center justify-between gap-2 mb-1">
+          <span id="hud-my-team" class="text-[11px] font-black px-2 py-0.5 rounded bg-rose-600 text-white">🔴 紅隊</span>
+          <span id="hud-my-gems" class="text-xs font-black text-purple-300 bg-purple-950/90 border border-purple-500/50 px-2 py-0.5 rounded-full">💎 0 顆</span>
+        </div>
+        <div id="hud-my-name" class="font-black text-sm sm:text-base text-white truncate">05 雷電神射手</div>
+        <div id="hud-my-avatar" class="text-[11px] text-amber-300 font-bold mb-1.5">🦁 太陽金探險家</div>
+        <!-- 100 HP 血條 -->
+        <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-600 mb-1">
+          <div id="hud-my-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-lime-400 transition-all duration-150" style="width: 100%;"></div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] font-black">
+          <span id="hud-my-hp-text" class="text-emerald-300">HP 100/100</span>
+          <span id="hud-my-ammo-text" class="text-amber-300">🔫 彈倉 1/1</span>
+        </div>
+      </div>
+
+      <!-- 老師大螢幕觀戰控制面板 -->
+      <div id="teacher-spectator-card" class="hidden bg-slate-950/95 border-2 border-amber-400 rounded-2xl p-3 shadow-xl backdrop-blur-md max-w-[240px] space-y-2">
+        <div class="text-xs font-black text-amber-300 flex items-center justify-between">
+          <span>🖥️ 老師大螢幕俯瞰觀戰</span>
+          <span id="teacher-player-count" class="bg-amber-500/20 text-amber-200 px-2 py-0.5 rounded-full text-[10px]">6 人在場</span>
+        </div>
+        <p class="text-[11px] text-slate-300 leading-snug">
+          在畫面上左右拖曳可旋轉俯瞰角度；滾輪可縮放迷宮全貌。
+        </p>
+        <button type="button" onclick="teacherResetMatch()"
+                class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow active:scale-95 transition cursor-pointer">
+          🔄 重置並開啟新一局
+        </button>
+        <button type="button" onclick="openQuizBankModal()"
+                class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-200 font-black text-xs border border-slate-600 active:scale-95 transition cursor-pointer">
+          📖 檢視第 11 課 18 題題庫
+        </button>
+      </div>
+    </div>
+
+    <!-- 右上角：即時迷宮雷達小地圖 (Canvas 2D) + 音效開關 -->
+    <div class="absolute top-24 sm:top-3 right-2.5 sm:right-3 flex flex-col items-end gap-1.5 pointer-events-auto">
+      <div class="bg-slate-950/92 border-2 border-amber-400/80 rounded-2xl p-2 shadow-2xl backdrop-blur-md">
+        <div class="flex items-center justify-between text-[10px] font-black text-amber-300 mb-1 px-0.5">
+          <span>🧭 迷宮雷達小地圖</span>
+          <span class="text-purple-300">◆ 神殿</span>
+        </div>
+        <canvas id="radarCanvas" width="138" height="138" class="rounded-xl bg-slate-900 border border-slate-700 block"></canvas>
+        <div class="grid grid-cols-2 gap-x-2 text-[9px] text-slate-300 mt-1 px-0.5">
+          <span><span class="text-rose-400">●</span> 紅隊</span>
+          <span><span class="text-sky-400">●</span> 藍隊</span>
+          <span><span class="text-fuchsia-400">◆</span> 寶石/神殿</span>
+          <span><span class="text-amber-300">▲</span> 自己視角</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <button type="button" id="btn-mute" onclick="toggleMute()"
+                class="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-[11px] font-black text-white shadow hover:bg-slate-800 cursor-pointer">
+          🔊 音效開
+        </button>
+        <button type="button" onclick="openQuizBankModal()"
+                class="px-2.5 py-1.5 rounded-xl bg-slate-900/90 border border-slate-700 text-[11px] font-black text-amber-300 shadow hover:bg-slate-800 cursor-pointer">
+          📖 題庫
+        </button>
+      </div>
+    </div>
+
+    <!-- 右側螢幕透明觸控滑動旋轉視角感應區 (平板右手滑動轉向) -->
+    <div id="look-touch-zone" class="fixed top-28 bottom-36 right-0 w-1/2 pointer-events-auto touch-none z-10"></div>
+
+    <!-- 左下角：平板觸控虛擬方向搖桿 (移動前後左右) -->
+    <div id="left-joystick-zone" class="fixed bottom-4 left-4 w-36 h-36 sm:w-40 sm:h-40 pointer-events-auto touch-none flex items-center justify-center z-20">
+      <div id="left-joystick-base" class="w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-slate-900/60 border-2 border-white/35 backdrop-blur-sm flex items-center justify-center relative shadow-xl">
+        <span class="text-[10px] font-black text-white/45 pointer-events-none">移動搖桿</span>
+        <div id="left-joystick-knob" class="w-12 h-12 rounded-full bg-white/90 border-2 border-amber-400 shadow-lg absolute"></div>
+      </div>
+    </div>
+
+    <!-- 右下角：大型「🔥 開火」與「⚡ 答題上膛」按鈕 -->
+    <div id="action-buttons-dock" class="fixed bottom-4 right-4 pointer-events-auto flex flex-col items-end gap-2.5 z-20">
+      <!-- 彈倉已空醒目上膛按鈕 -->
+      <button type="button" id="btn-reload-quiz" onclick="openReloadQuizModal()"
+              class="hidden pulse-gold px-4 sm:px-5 py-3 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-slate-950 border-2 border-white font-black text-sm sm:text-base shadow-2xl flex items-center gap-2 active:scale-95 transition cursor-pointer">
+        <span>⚡ 彈倉已空！點擊答題上膛</span>
+      </button>
+
+      <div class="flex items-center gap-2.5">
+        <!-- 電腦輔助左右轉向小鈕 (平板也可點擊微調) -->
+        <div class="flex flex-col gap-1.5 sm:hidden">
+          <button type="button" id="btn-turn-left" class="w-11 h-11 rounded-xl bg-slate-900/85 border border-slate-600 text-amber-200 font-black text-base active:bg-amber-500 active:text-slate-950">↺</button>
+          <button type="button" id="btn-turn-right" class="w-11 h-11 rounded-xl bg-slate-900/85 border border-slate-600 text-amber-200 font-black text-base active:bg-amber-500 active:text-slate-950">↻</button>
+        </div>
+
+        <!-- 大型開火按鈕 -->
+        <button type="button" id="btn-fire-weapon" onclick="triggerPlayerFire()"
+                class="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-gradient-to-br from-rose-500 via-red-600 to-orange-600 hover:brightness-110 border-4 border-amber-300 shadow-2xl flex flex-col items-center justify-center text-white font-black active:scale-92 transition cursor-pointer">
+          <span class="text-2xl sm:text-3xl leading-none">🔥</span>
+          <span class="text-sm sm:text-base mt-1">開火</span>
+          <span id="btn-fire-sub" class="text-[10px] text-amber-200">1/1 已上膛</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 電腦版鍵鼠操作提示 -->
+    <div class="hidden lg:block fixed bottom-2 left-1/2 -translate-x-1/2 text-[11px] text-slate-400 font-bold pointer-events-none bg-slate-950/70 px-3 py-1 rounded-full">
+      💻 電腦操作：W A S D / 方向鍵移動 • 滑鼠拖曳或 Q / E 轉向 • 空白鍵開火 • 答題上膛
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       4. 核心答題視窗：每開 1 槍上膛 & 陣亡復活挑戰 (國語第 11 課 18 題)
+       ========================================================================= -->
+  <div id="quiz-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-5">
+    <div id="quiz-card" class="animate-pop w-full max-w-xl bg-slate-900 border-4 border-amber-400 rounded-3xl p-4 sm:p-6 shadow-2xl text-white">
+      
+      <!-- 頂部狀態標籤 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <span id="quiz-mode-badge" class="px-3 py-1 rounded-full text-xs sm:text-sm font-black bg-amber-400 text-slate-950">
+          🔫 彈倉已空！答對 1 題立即上膛
+        </span>
+        <span id="quiz-streak-badge" class="px-2.5 py-1 rounded-full text-xs font-black bg-emerald-950 text-emerald-300 border border-emerald-500/40">
+          🔥 連對：0 題
+        </span>
+      </div>
+
+      <!-- 題目區 -->
+      <div class="bg-slate-800/95 border-2 border-slate-700 rounded-2xl p-4 mb-4">
+        <div class="text-xs font-black text-amber-300 mb-1">📚 國小國語第 11 課</div>
+        <div id="quiz-question-text" class="text-lg sm:text-2xl font-black text-white leading-snug">
+          題目載入中...
+        </div>
+      </div>
+
+      <!-- 四選一選項按鈕 -->
+      <div id="quiz-options-grid" class="grid grid-cols-1 gap-2.5">
+        <!-- 動態產生 4 個選項 -->
+      </div>
+
+      <!-- 答題回饋與解析提示 -->
+      <div id="quiz-feedback" class="hidden mt-3 p-3 rounded-2xl text-center font-black text-xs sm:text-sm leading-relaxed"></div>
+
+      <!-- 底部操作列 (上膛模式可先關閉走位躲避；陣亡復活模式必須答對才能重生) -->
+      <div class="mt-4 flex items-center justify-between text-xs text-slate-400">
+        <span>答對立即完成裝填／復活！</span>
+        <button id="btn-temp-close-quiz" type="button" onclick="closeQuizTemporarily()"
+                class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold border border-slate-600 cursor-pointer">
+          🏃 先關閉視窗走位躲避
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       5. 紅藍對決結算排行榜視窗 (Match Result & MVP Podium)
+       ========================================================================= -->
+  <div id="gameover-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/88 backdrop-blur-md p-4">
+    <div class="animate-pop w-full max-w-xl bg-slate-900 border-4 border-amber-400 rounded-3xl p-5 sm:p-7 text-center shadow-2xl">
+      <div id="end-emoji" class="text-6xl mb-2">🏆</div>
+      <h2 id="end-title" class="text-2xl sm:text-4xl font-black text-amber-300 mb-1">紅隊獲得勝利！</h2>
+      <p id="end-subtitle" class="text-xs sm:text-sm text-slate-300 mb-4">倒數結束，持有較多知識寶石的隊伍制霸 3D 迷宮！</p>
+
+      <!-- 紅藍總寶石對比 -->
+      <div class="grid grid-cols-2 gap-3 mb-4">
+        <div class="bg-rose-950/85 border-2 border-rose-500 rounded-2xl p-3">
+          <div class="text-xs font-black text-rose-300">🔴 紅隊總寶石</div>
+          <div id="end-red-gems" class="text-3xl font-black text-white">0 💎</div>
+        </div>
+        <div class="bg-sky-950/85 border-2 border-sky-500 rounded-2xl p-3">
+          <div class="text-xs font-black text-sky-300">🔵 藍隊總寶石</div>
+          <div id="end-blue-gems" class="text-3xl font-black text-white">0 💎</div>
+        </div>
+      </div>
+
+      <!-- 榮譽稱號頒獎台 (MVP、答題王、搶寶王) -->
+      <div id="end-awards-grid" class="grid grid-cols-3 gap-2 mb-4 text-xs"></div>
+
+      <!-- 完整玩家戰績表 -->
+      <div class="bg-slate-800/90 rounded-2xl p-3 mb-5 text-left max-h-44 overflow-y-auto">
+        <div class="text-xs font-black text-amber-300 mb-2">📊 全場探險家戰績榜</div>
+        <div id="end-leaderboard" class="space-y-1.5 text-xs"></div>
+      </div>
+
+      <button type="button" onclick="restartNextMatch()"
+              class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black text-lg shadow-xl active:scale-98 transition cursor-pointer">
+        🔄 再來一局！
+      </button>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       6. 國語第 11 課 18 題題庫預覽視窗
+       ========================================================================= -->
+  <div id="quizbank-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-3 sm:p-5">
+    <div class="w-full max-w-2xl bg-slate-900 border-4 border-amber-400 rounded-3xl p-4 sm:p-6 shadow-2xl flex flex-col max-h-[88vh]">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-3 mb-3">
+        <div>
+          <h3 class="text-lg sm:text-xl font-black text-amber-300">📖 國小國語第 11 課完整 18 題題庫</h3>
+          <p class="text-xs text-slate-400">每次開火上膛與陣亡復活皆從此題庫隨機出題</p>
+        </div>
+        <button type="button" onclick="closeQuizBankModal()"
+                class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs cursor-pointer">
+          ✕ 關閉
+        </button>
+      </div>
+      <div id="quizbank-list" class="overflow-y-auto space-y-2.5 pr-1 text-xs sm:text-sm"></div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       JAVASCRIPT 完整遊戲核心邏輯
+       ========================================================================= -->
+  <script>
+    /**
+     * =========================================================================
+     * 模組 A：國小國語第 11 課完整 18 道選擇題題庫 (一字不漏)
+     * =========================================================================
+     */
+    const QUIZ_BANK = [
+      {
+        q: "1. 「拚」命：",
+        options: ["1.爭吵、互相鬥毆", "2.捨棄、豁出去", "3.上升、離世", "4.湊齊、拼貼"],
+        ans: 1,
+        exp: "「拚命」是指捨棄一切、豁出去全力以赴的意思。"
+      },
+      {
+        q: "2. 面無血色：",
+        options: ["1.形容人逢喜事，氣色紅潤的樣子", "2.面部通紅，非常生氣的樣子", "3.沒有自信而畏畏縮縮的樣子", "4.因受驚嚇或生病而臉色發白的樣子"],
+        ans: 3,
+        exp: "「面無血色」形容人因為受到驚嚇或生病，臉色發白沒有血色的樣子。"
+      },
+      {
+        q: "3. 滿頭大汗：",
+        options: ["1.頭被雨淋溼了", "2.頭上有許多疑問", "3.同時有多位可汗", "4.臉上流滿了汗"],
+        ans: 3,
+        exp: "「滿頭大汗」形容頭部與臉上流滿了汗水。"
+      },
+      {
+        q: "4. 意思與「竟然」最接近？",
+        options: ["1.雖然", "2.突然", "3.居然", "4.仍然"],
+        ans: 2,
+        exp: "「竟然」與「居然」都表示出乎意料之外的意思。"
+      },
+      {
+        q: "5. 即便：",
+        options: ["1.徒然", "2.縱然", "3.既然", "4.忽然"],
+        ans: 1,
+        exp: "「即便」與「縱然」都是「即使、就算」的意思。"
+      },
+      {
+        q: "6. 苦苦哀求：",
+        options: ["1.不斷吃苦", "2.再三懇請", "3.停止哭泣", "4.劇烈疼痛"],
+        ans: 1,
+        exp: "「苦苦哀求」是指再三迫切地懇求別人。"
+      },
+      {
+        q: "7. 真實的、實際的：",
+        options: ["1.黑漆漆", "2.黏答答", "3.活生生", "4.陰森森"],
+        ans: 2,
+        exp: "「活生生」有真實的、實際存在或有生氣的意思。"
+      },
+      {
+        q: "8. 比我們還「橫」：",
+        options: ["1.倒放平躺、不凸起的", "2.向左向右、不貫穿的", "3.粗暴猛烈、不講理的", "4.行為詭異、不合理的"],
+        ans: 2,
+        exp: "此處的「橫」（讀 ㄏㄥˋ）是指粗暴猛烈、蠻橫不講理。"
+      },
+      {
+        q: "9. 「粗暴猛烈、不講理」的意思？",
+        options: ["1.爸爸報名參加了「橫」渡日月潭的比賽", "2.桌子上有一條用紅筆畫的「橫」線", "3.許多人都十分厭惡她那驕「橫」的個性", "4.他因為遭違規的汽車衝撞而「橫」死街頭"],
+        ans: 2,
+        exp: "「驕橫」的「橫」讀 ㄏㄥˋ，意思是驕傲專橫、粗暴不講理。"
+      },
+      {
+        q: "10. 與「苦苦哀求」運用相同的修辭法？",
+        options: ["1.滿頭大汗", "2.淚流滿面", "3.面無血色", "4.閃閃發光"],
+        ans: 3,
+        exp: "「苦苦哀求」與「閃閃發光」皆運用了「類疊」修辭（疊字）。"
+      },
+      {
+        q: "11. 「表面上裝做遵守奉行，私底下卻違反而不在意」？",
+        options: ["1.陽奉陰違", "2.陰陽怪氣", "3.節哀順變", "4.嗚呼哀哉"],
+        ans: 0,
+        exp: "「陽奉陰違」比喻表面上假裝遵守，暗地裡卻違反不照辦。"
+      },
+      {
+        q: "12. 「比喻極為深刻難忘的感受與經驗」？",
+        options: ["1.不痛不癢", "2.痛定思痛", "3.切膚之痛", "4.痛哭流涕"],
+        ans: 2,
+        exp: "「切膚之痛」像切到皮膚般的疼痛，比喻極為深刻難忘的感受。"
+      },
+      {
+        q: "13. 「痛定思痛」是什麼意思？",
+        options: ["1.形容身心疲憊，需要多加休息", "2.比喻經歷過傷痛後，就不會再難過", "3.比喻吸取慘痛教訓，警惕未來", "4.形容想到悲傷的事情，就會哭泣"],
+        ans: 2,
+        exp: "「痛定思痛」是指在痛苦平靜後回想當時的痛苦，比喻吸取教訓、警惕未來。"
+      },
+      {
+        q: "14. 哪一種情景用「飛沙走石」來形容最適當？",
+        options: ["1.霧茫茫的山間小路", "2.擠滿遊客的老街", "3.萬里無雲的天空", "4.龍捲風襲捲大地"],
+        ans: 3,
+        exp: "「飛沙走石」形容風力極其猛烈，把沙土石塊都吹得飛起來，適合形容龍捲風襲捲大地。"
+      },
+      {
+        q: "15. 下列哪一個表示動作？",
+        options: ["1.學生們「紛紛」擠到講臺前來欣賞", "2.我們一起想「辦法」解決這個問題", "3.男子跪下「哀求」女友不要離開他", "4.一幅壯闊的山水畫就呈現在我「眼前」"],
+        ans: 2,
+        exp: "「哀求」是表示動作行為的動詞。"
+      },
+      {
+        q: "16. 「奶奶走得好遠、好遠□最後終於再也看不見她的背影。」□中應填入？",
+        options: ["1.、", "2.……", "3.？", "4.；"],
+        ans: 1,
+        exp: "刪節號「……」用在語句未完、聲音延續或意猶未盡的地方。"
+      },
+      {
+        q: "17. 哪一個讀音和其他三者不同？",
+        options: ["1.看他這麼蠻「橫」不講理，難怪大家都躲得遠遠的", "2.他把木頭「橫」切成數塊後再磨平，做出造型特殊的杯墊", "3.那個駕駛因酒駕而在馬路上「橫」衝直撞，造成重大事故", "4.文旦園被颱風「橫」掃過後面目全非，園主苦不堪言"],
+        ans: 0,
+        exp: "選項 1 的蠻「橫」讀 ㄏㄥˋ；選項 2、3、4 的「橫」皆讀 ㄏㄥˊ。"
+      },
+      {
+        q: "18. 哪一個去掉部首，讀音不變？",
+        options: ["1.婆", "2.橫", "3.蓆", "4.黏"],
+        ans: 2,
+        exp: "「蓆」去掉艸部後為「席」，兩者讀音皆為 ㄒㄧˊ。"
+      }
+    ];
+
+    /**
+     * =========================================================================
+     * 模組 B：6 款 3D 探險家角色造型設定 (太陽金、閃電藍、烈焰紅、翡翠綠、星辰紫、冰晶青)
+     * =========================================================================
+     */
+    const AVATAR_STYLES = [
+      { id: 'gold', name: '太陽金聖騎', icon: '🦁', primary: 0xfacc15, secondary: 0xf59e0b, gunGlow: 0xfef08a, desc: '雙翼金羽頭盔與黃金能量槍' },
+      { id: 'blue', name: '閃電藍法師', icon: '⚡', primary: 0x38bdf8, secondary: 0x0284c7, gunGlow: 0x7dd3fc, desc: '尖頂閃電巫師帽與雷電能量槍' },
+      { id: 'red', name: '烈焰紅戰士', icon: '🔥', primary: 0xf43f5e, secondary: 0xe11d48, gunGlow: 0xfda4af, desc: '雙角維京戰盔與烈焰能量槍' },
+      { id: 'green', name: '翡翠綠遊俠', icon: '🍃', primary: 0x34d399, secondary: 0x059669, gunGlow: 0x6ee7b7, desc: '羽毛綠林遊俠帽與翡翠能量槍' },
+      { id: 'purple', name: '星辰紫占星', icon: '🔮', primary: 0xc084fc, secondary: 0x9333ea, gunGlow: 0xe9d5ff, desc: '懸浮新月皇冠與星辰能量槍' },
+      { id: 'cyan', name: '冰晶青冰霜', icon: '❄️', primary: 0x22d3ee, secondary: 0x0891b2, gunGlow: 0xa5f3fc, desc: '六角冰晶皇冠與寒冰能量槍' }
+    ];
+
+    /**
+     * =========================================================================
+     * 模組 C：Web Audio API 內建合成音效系統 (零外部音檔)
+     * =========================================================================
+     */
+    const SoundFX = {
+      ctx: null,
+      muted: false,
+      init() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) this.ctx = new AudioCtx();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      },
+      tone(freq, type, dur, vol = 0.16, slideTo = null) {
+        if (this.muted) return;
+        this.init();
+        if (!this.ctx) return;
+        try {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+          if (slideTo) {
+            osc.frequency.exponentialRampToValueAtTime(slideTo, this.ctx.currentTime + dur);
+          }
+          gain.gain.setValueAtTime(vol, this.ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start();
+          osc.stop(this.ctx.currentTime + dur);
+        } catch (e) {}
+      },
+      shootLaser() {
+        this.tone(780, 'sawtooth', 0.18, 0.2, 160);
+        this.tone(420, 'square', 0.12, 0.12, 110);
+      },
+      reloadCock() {
+        // 機械上膛清脆兩段音效
+        this.tone(360, 'square', 0.08, 0.18, 520);
+        setTimeout(() => this.tone(740, 'triangle', 0.14, 0.22, 980), 95);
+      },
+      hitEnemy() {
+        this.tone(320, 'triangle', 0.1, 0.18, 120);
+      },
+      hurt() {
+        this.tone(170, 'sawtooth', 0.24, 0.22, 70);
+      },
+      gemPickup() {
+        this.tone(660, 'sine', 0.11, 0.18);
+        setTimeout(() => this.tone(990, 'sine', 0.18, 0.2), 75);
+      },
+      quizCorrect() {
+        this.tone(523.25, 'triangle', 0.11, 0.18);
+        setTimeout(() => this.tone(659.25, 'triangle', 0.11, 0.18), 85);
+        setTimeout(() => this.tone(783.99, 'triangle', 0.2, 0.22), 170);
+      },
+      quizWrong() {
+        this.tone(210, 'sawtooth', 0.18, 0.18, 145);
+        setTimeout(() => this.tone(165, 'sawtooth', 0.24, 0.18, 115), 140);
+      },
+      victory() {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+          setTimeout(() => this.tone(f, 'triangle', 0.28, 0.22), idx * 120);
+        });
+      }
+    };
+
+    function toggleMute() {
+      SoundFX.muted = !SoundFX.muted;
+      document.getElementById('btn-mute').textContent = SoundFX.muted ? '🔇 靜音中' : '🔊 音效開';
+    }
+
+    /**
+     * =========================================================================
+     * 模組 D：迷宮規格與確定性隨機種子演算法 (同房號 100% 相同 3D 迷宮)
+     * =========================================================================
+     */
+    const MAZE_SIZE = 15; // 15 x 15 奇數迷宮網格
+    const CELL_SIZE = 4.0; // 每格 4 公尺寬走廊
+    const WALL_HEIGHT = 3.8;
+    const PLAYER_RADIUS = 0.85; // 圓形碰撞盒半徑 (防止穿牆與貼牆穿模)
+
+    function createSeededRng(seedStr) {
+      let h = 2166136261 >>> 0;
+      for (let i = 0; i < seedStr.length; i++) {
+        h ^= seedStr.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return function () {
+        h += 0x6D2B79F5;
+        let t = Math.imul(h ^ (h >>> 15), 1 | h);
+        t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // 生成 15x15 對稱迴路迷宮 (1 = 石磚牆, 0 = 走廊, 中心 7,7 為知識寶石神殿廣場)
+    function generateDeterministicMaze(roomCode) {
+      const rng = createSeededRng(`MAZE_FPS_L11_${roomCode.toUpperCase()}`);
+      const grid = Array.from({ length: MAZE_SIZE }, () => Array(MAZE_SIZE).fill(1));
+
+      // 遞迴回溯挖掘基本迷宮
+      function carve(cx, cz) {
+        grid[cz][cx] = 0;
+        const dirs = [
+          [0, -2], [2, 0], [0, 2], [-2, 0]
+        ];
+        // Fisher-Yates 洗牌
+        for (let i = dirs.length - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1));
+          [dirs[i], dirs[j]] = [dirs[j], dirs[i]];
+        }
+        for (const [dx, dz] of dirs) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (nx > 0 && nx < MAZE_SIZE - 1 && nz > 0 && nz < MAZE_SIZE - 1 && grid[nz][nx] === 1) {
+            grid[cz + dz / 2][cx + dx / 2] = 0;
+            carve(nx, nz);
+          }
+        }
+      }
+      carve(1, 1);
+
+      // 打通額外戰術迴路，避免死巷過多導致槍戰單調
+      for (let z = 2; z < MAZE_SIZE - 2; z += 2) {
+        for (let x = 2; x < MAZE_SIZE - 2; x += 2) {
+          if (grid[z][x] === 1 && rng() < 0.36) {
+            if ((grid[z][x - 1] === 0 && grid[z][x + 1] === 0) || (grid[z - 1][x] === 0 && grid[z + 1][x] === 0)) {
+              grid[z][x] = 0;
+            }
+          }
+        }
+      }
+
+      // 開闢中央「知識寶石神殿廣場」(6..8, 6..8)
+      for (let z = 6; z <= 8; z++) {
+        for (let x = 6; x <= 8; x++) {
+          grid[z][x] = 0;
+        }
+      }
+      // 確保神殿四個方向都有通道連通
+      grid[5][7] = 0;
+      grid[9][7] = 0;
+      grid[7][5] = 0;
+      grid[7][9] = 0;
+
+      // 確保紅隊出生點 (1, 1) 與藍隊出生點 (13, 13) 暢通
+      grid[1][1] = 0; grid[1][2] = 0; grid[2][1] = 0;
+      grid[MAZE_SIZE - 2][MAZE_SIZE - 2] = 0;
+      grid[MAZE_SIZE - 2][MAZE_SIZE - 3] = 0;
+      grid[MAZE_SIZE - 3][MAZE_SIZE - 2] = 0;
+
+      return grid;
+    }
+
+    function cellToWorld(gx, gz) {
+      return {
+        x: (gx - (MAZE_SIZE - 1) / 2) * CELL_SIZE,
+        z: (gz - (MAZE_SIZE - 1) / 2) * CELL_SIZE
+      };
+    }
+
+    function worldToCell(wx, wz) {
+      return {
+        gx: Math.round(wx / CELL_SIZE + (MAZE_SIZE - 1) / 2),
+        gz: Math.round(wz / CELL_SIZE + (MAZE_SIZE - 1) / 2)
+      };
+    }
+
+    /**
+     * =========================================================================
+     * 模組 E：全域遊戲狀態管理
+     * =========================================================================
+     */
+    const state = {
+      inGame: false,
+      matchOver: false,
+      roomCode: 'CLASS11',
+      playerName: '',
+      myId: 'fps_' + Math.random().toString(36).substring(2, 9),
+      selectedTeam: 'red', // 'red' | 'blue' | 'teacher'
+      selectedAvatar: 'gold',
+      enableBots: true,
+
+      // 迷宮網格
+      mazeGrid: [],
+      torches: [],
+
+      // 玩家自身狀態
+      myX: 0,
+      myZ: 0,
+      myYaw: 0, // 弧度：0 代表朝 -Z (北方)
+      myHp: 100,
+      myMaxHp: 100,
+      myGems: 0,
+      myScore: 0,
+      myKills: 0,
+      myCorrectCount: 0,
+      ammo: 1, // 開局 1/1，開 1 槍後變 0/1 必須答題上膛
+      isDead: false,
+      invulnTimer: 0,
+
+      // 武器動畫狀態
+      walkBobPhase: 0,
+      gunRecoil: 0,
+      gunFlashTimer: 0,
+
+      // 比賽計時
+      matchDuration: 180,
+      matchTimeLeft: 180,
+      gemSpawnTimer: 3.5,
+      gemCounter: 1,
+
+      // 答題視窗狀態
+      quizMode: null, // 'reload' | 'respawn'
+      currentQuestion: null,
+      quizLock: false,
+      quizStreak: 0,
+      usedQuestions: [],
+
+      // 多人與 AI 實體
+      players: {}, // id -> { id, name, team, avatar, x, z, yaw, hp, gems, score, kills, correctCount, ammo, isDead, isBot, mesh }
+      lasers: [],
+      gems: [], // { id, x, z, mesh, phase }
+      particles: [],
+
+      // 輸入控制
+      keys: {},
+      leftJoy: { active: false, id: null, dx: 0, dy: 0 },
+      lookTouch: { active: false, id: null, lastX: 0 },
+      mouseDrag: { active: false, lastX: 0 },
+      turnBtnLeft: false,
+      turnBtnRight: false,
+
+      // 老師俯瞰視角
+      spectatorYaw: 0,
+      spectatorZoom: 1.0,
+
+      // MQTT
+      mqttClient: null,
+      mqttConnected: false,
+      lastBroadcast: 0
+    };
+
+    /**
+     * =========================================================================
+     * 模組 F：大廳 UI 初始化、QR Code 與題庫預覽
+     * =========================================================================
+     */
+    function initLobbyUI() {
+      const grid = document.getElementById('avatar-grid');
+      grid.innerHTML = AVATAR_STYLES.map(av => {
+        const selected = av.id === state.selectedAvatar;
+        return `
+          <button type="button" id="av-card-${av.id}" onclick="selectAvatar('${av.id}')"
+                  class="text-left p-2.5 rounded-xl border-2 transition cursor-pointer ${selected ? 'border-amber-400 bg-amber-500/20 shadow-md' : 'border-slate-700 bg-slate-900/85 hover:border-slate-500'}">
+            <div class="flex items-center gap-1.5 font-black text-xs sm:text-sm text-white">
+              <span class="text-lg">${av.icon}</span>
+              <span>${av.name}</span>
+            </div>
+            <div class="text-[10px] text-slate-300 mt-0.5 leading-tight">${av.desc}</div>
+          </button>
+        `;
+      }).join('');
+
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      if (roomParam) {
+        document.getElementById('input-room').value = roomParam.toUpperCase();
+      }
+      updateLobbyQR();
+    }
+
+    function selectTeam(team) {
+      state.selectedTeam = team;
+      const btnRed = document.getElementById('team-btn-red');
+      const btnBlue = document.getElementById('team-btn-blue');
+      const btnTeacher = document.getElementById('team-btn-teacher');
+      const avatarPanel = document.getElementById('avatar-selector-panel');
+
+      btnRed.className = "py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-slate-600 bg-slate-900/80 text-rose-300 hover:border-rose-400 transition cursor-pointer";
+      btnBlue.className = "py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-slate-600 bg-slate-900/80 text-sky-300 hover:border-sky-400 transition cursor-pointer";
+      btnTeacher.className = "py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-slate-600 bg-slate-900/80 text-amber-300 hover:border-amber-400 transition cursor-pointer";
+
+      if (team === 'red') {
+        btnRed.className = "py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-rose-400 bg-rose-600 text-white shadow transition cursor-pointer";
+        avatarPanel.classList.remove('hidden');
+      } else if (team === 'blue') {
+        btnBlue.className = "py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-sky-400 bg-sky-600 text-white shadow transition cursor-pointer";
+        avatarPanel.classList.remove('hidden');
+      } else {
+        btnTeacher.className = "py-2.5 px-3 rounded-xl font-black text-xs sm:text-sm border-2 border-amber-400 bg-amber-500 text-slate-950 shadow transition cursor-pointer";
+        avatarPanel.classList.add('hidden');
+      }
+    }
+
+    function selectAvatar(avId) {
+      state.selectedAvatar = avId;
+      AVATAR_STYLES.forEach(av => {
+        const el = document.getElementById(`av-card-${av.id}`);
+        if (!el) return;
+        el.className = `text-left p-2.5 rounded-xl border-2 transition cursor-pointer ${av.id === avId ? 'border-amber-400 bg-amber-500/20 shadow-md' : 'border-slate-700 bg-slate-900/85 hover:border-slate-500'}`;
+      });
+    }
+
+    function updateLobbyQR() {
+      const val = (document.getElementById('input-room').value || 'CLASS11').trim().toUpperCase();
+      document.getElementById('qr-room-label').textContent = val;
+      const qrBox = document.getElementById('lobby-qrcode');
+      qrBox.innerHTML = '';
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', val);
+        if (typeof QRCode !== 'undefined') {
+          new QRCode(qrBox, {
+            text: url.toString(),
+            width: 136,
+            height: 136,
+            colorDark: '#0f172a',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+      } catch (e) {
+        qrBox.innerHTML = `<div class="text-xs font-black text-slate-600 p-4">房號：${val}</div>`;
+      }
+    }
+
+    function copyShareUrl() {
+      const val = (document.getElementById('input-room').value || 'CLASS11').trim().toUpperCase();
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', val);
+      const inp = document.createElement('input');
+      inp.value = url.toString();
+      document.body.appendChild(inp);
+      inp.select();
+      document.execCommand('copy');
+      document.body.removeChild(inp);
+      showTicker(`✅ 已複製房號 [${val}] 對戰網址！可直接貼給全班同學`);
+    }
+
+    function openQuizBankModal() {
+      const list = document.getElementById('quizbank-list');
+      list.innerHTML = QUIZ_BANK.map(item => {
+        const optsHtml = item.options.map((opt, idx) => {
+          const isAns = idx === item.ans;
+          return `<span class="inline-block mr-2 mb-1 px-2 py-0.5 rounded ${isAns ? 'bg-emerald-600/40 text-emerald-200 border border-emerald-400 font-black' : 'bg-slate-800 text-slate-300'}">${opt}</span>`;
+        }).join('');
+        return `
+          <div class="bg-slate-800/85 border border-slate-700 rounded-2xl p-3">
+            <div class="font-black text-white mb-1.5">${item.q}</div>
+            <div class="text-xs mb-1">${optsHtml}</div>
+            <div class="text-[11px] text-amber-200/85">💡 ${item.exp}</div>
+          </div>
+        `;
+      }).join('');
+      document.getElementById('quizbank-modal').classList.remove('hidden');
+    }
+
+    function closeQuizBankModal() {
+      document.getElementById('quizbank-modal').classList.add('hidden');
+    }
+
+    /**
+     * =========================================================================
+     * 模組 G：Canvas 2D 動態紋理與 Three.js 3D 第一人稱迷宮、火把、能量槍建構
+     * =========================================================================
+     */
+    let scene, camera, renderer;
+    let firstPersonGunGroup, gunBarrelGlowMesh, gunMuzzleFlashMesh;
+    let shrineCrystalMesh, shrineRingMesh;
+
+    function createStoneBrickTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+
+      // 深灰岩灰泥底色
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, 0, 256, 256);
+
+      const rows = 4;
+      const cols = 4;
+      const rowH = 256 / rows;
+      const colW = 256 / cols;
+
+      for (let r = 0; r < rows; r++) {
+        const offsetX = (r % 2 === 0) ? 0 : colW / 2;
+        for (let col = -1; col <= cols; col++) {
+          const bx = col * colW + offsetX + 3;
+          const by = r * rowH + 3;
+          const bw = colW - 6;
+          const bh = rowH - 6;
+
+          const shade = 52 + ((r * 7 + col * 13) % 24);
+          ctx.fillStyle = `rgb(${shade}, ${shade + 8}, ${shade + 20})`;
+          ctx.fillRect(bx, by, bw, bh);
+
+          // 石磚高光與陰影立體邊緣
+          ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function createFloorTileTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 256, 256);
+
+      const half = 128;
+      for (let y = 0; y < 2; y++) {
+        for (let x = 0; x < 2; x++) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? '#1e293b' : '#263347';
+          ctx.fillRect(x * half + 4, y * half + 4, half - 8, half - 8);
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.14)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x * half + 6, y * half + 6, half - 12, half - 12);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(MAZE_SIZE, MAZE_SIZE);
+      return tex;
+    }
+
+    function createCeilingTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0b1120';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(0, 0, 256, 256);
+      ctx.beginPath();
+      ctx.moveTo(0, 128); ctx.lineTo(256, 128);
+      ctx.moveTo(128, 0); ctx.lineTo(128, 256);
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(MAZE_SIZE, MAZE_SIZE);
+      return tex;
+    }
+
+    function initThreeEngine() {
+      const canvas = document.getElementById('threeCanvas');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0b101d);
+      scene.fog = new THREE.FogExp2(0x0b101d, 0.032);
+
+      camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.15, 90);
+      scene.add(camera);
+
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      // 基礎環境照明 + 玩家隨身探險提燈光源
+      const hemi = new THREE.HemisphereLight(0xfffbeb, 0x1e293b, 0.72);
+      scene.add(hemi);
+
+      const playerTorchLight = new THREE.PointLight(0xffedd5, 0.95, 18);
+      playerTorchLight.position.set(0, 0.2, 0);
+      camera.add(playerTorchLight);
+
+      buildFirstPersonMagicGun();
+      window.addEventListener('resize', onWindowResize);
+    }
+
+    // 右下角第一人稱 3D 手持魔法能量槍
+    function buildFirstPersonMagicGun() {
+      if (firstPersonGunGroup) {
+        camera.remove(firstPersonGunGroup);
+      }
+      firstPersonGunGroup = new THREE.Group();
+      const avCfg = AVATAR_STYLES.find(a => a.id === state.selectedAvatar) || AVATAR_STYLES[0];
+
+      // 槍身主體
+      const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.75, roughness: 0.25 });
+      const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.56), bodyMat);
+      bodyMesh.position.set(0, 0, -0.15);
+      firstPersonGunGroup.add(bodyMesh);
+
+      // 角色專屬配色護甲片
+      const trimMat = new THREE.MeshStandardMaterial({ color: avCfg.primary, metalness: 0.4, roughness: 0.3 });
+      const trimMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.42), trimMat);
+      trimMesh.position.set(0, 0.05, -0.14);
+      firstPersonGunGroup.add(trimMesh);
+
+      // 發光能量槍管核心 (彈倉 1/1 亮起，0/1 變暗)
+      const glowMat = new THREE.MeshStandardMaterial({
+        color: avCfg.gunGlow,
+        emissive: avCfg.primary,
+        emissiveIntensity: 1.0
+      });
+      gunBarrelGlowMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.48, 12), glowMat);
+      gunBarrelGlowMesh.rotation.x = Math.PI / 2;
+      gunBarrelGlowMesh.position.set(0, 0.06, -0.26);
+      firstPersonGunGroup.add(gunBarrelGlowMesh);
+
+      // 槍口閃光球
+      gunMuzzleFlashMesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.MeshBasicMaterial({ color: 0xfef08a })
+      );
+      gunMuzzleFlashMesh.position.set(0, 0.06, -0.56);
+      gunMuzzleFlashMesh.visible = false;
+      firstPersonGunGroup.add(gunMuzzleFlashMesh);
+
+      firstPersonGunGroup.position.set(0.32, -0.28, -0.45);
+      camera.add(firstPersonGunGroup);
+    }
+
+    function updateGunVisualState() {
+      if (!gunBarrelGlowMesh) return;
+      const avCfg = AVATAR_STYLES.find(a => a.id === state.selectedAvatar) || AVATAR_STYLES[0];
+      if (state.ammo > 0) {
+        gunBarrelGlowMesh.material.color.setHex(avCfg.gunGlow);
+        gunBarrelGlowMesh.material.emissive.setHex(avCfg.primary);
+        gunBarrelGlowMesh.material.emissiveIntensity = 1.1;
+      } else {
+        // 彈倉 0/1 時槍管變暗
+        gunBarrelGlowMesh.material.color.setHex(0x334155);
+        gunBarrelGlowMesh.material.emissive.setHex(0x0f172a);
+        gunBarrelGlowMesh.material.emissiveIntensity = 0.1;
+      }
+    }
+
+    function buildMaze3DWorld() {
+      // 清除舊建築物件
+      const toRemove = [];
+      scene.traverse(obj => {
+        if (obj.userData && obj.userData.isMazeWorld) toRemove.push(obj);
+      });
+      toRemove.forEach(o => scene.remove(o));
+      state.torches = [];
+
+      const totalSpan = MAZE_SIZE * CELL_SIZE;
+
+      // 1. 地板與天花板
+      const floorMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(totalSpan, totalSpan),
+        new THREE.MeshStandardMaterial({ map: createFloorTileTexture(), roughness: 0.8 })
+      );
+      floorMesh.rotation.x = -Math.PI / 2;
+      floorMesh.userData.isMazeWorld = true;
+      scene.add(floorMesh);
+
+      const ceilMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(totalSpan, totalSpan),
+        new THREE.MeshStandardMaterial({ map: createCeilingTexture(), roughness: 0.9 })
+      );
+      ceilMesh.rotation.x = Math.PI / 2;
+      ceilMesh.position.y = WALL_HEIGHT;
+      ceilMesh.userData.isMazeWorld = true;
+      scene.add(ceilMesh);
+
+      // 2. 石磚迷宮牆壁與牆上火把
+      const brickTex = createStoneBrickTexture();
+      const wallMat = new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.72 });
+      const wallGeo = new THREE.BoxGeometry(CELL_SIZE, WALL_HEIGHT, CELL_SIZE);
+
+      const torchWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f });
+      const torchFlameMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+
+      let torchCount = 0;
+      for (let gz = 0; gz < MAZE_SIZE; gz++) {
+        for (let gx = 0; gx < MAZE_SIZE; gx++) {
+          if (state.mazeGrid[gz][gx] === 1) {
+            const pos = cellToWorld(gx, gz);
+            const wall = new THREE.Mesh(wallGeo, wallMat);
+            wall.position.set(pos.x, WALL_HEIGHT / 2, pos.z);
+            wall.userData.isMazeWorld = true;
+            scene.add(wall);
+
+            // 在部分走廊旁的石牆掛上溫暖跳動的火把
+            if ((gx + gz) % 4 === 0 && gx > 0 && gx < MAZE_SIZE - 1 && gz > 0 && gz < MAZE_SIZE - 1) {
+              const openDirs = [
+                { dx: 0, dz: 1 }, { dx: 0, dz: -1 }, { dx: 1, dz: 0 }, { dx: -1, dz: 0 }
+              ].filter(d => state.mazeGrid[gz + d.dz] && state.mazeGrid[gz + d.dz][gx + d.dx] === 0);
+
+              if (openDirs.length > 0) {
+                const dir = openDirs[0];
+                const torchGroup = new THREE.Group();
+                const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.55, 8), torchWoodMat);
+                stick.rotation.x = dir.dz * 0.45;
+                stick.rotation.z = -dir.dx * 0.45;
+                torchGroup.add(stick);
+
+                const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), torchFlameMat);
+                flame.position.set(dir.dx * 0.14, 0.3, dir.dz * 0.14);
+                torchGroup.add(flame);
+
+                torchGroup.position.set(
+                  pos.x + dir.dx * (CELL_SIZE / 2 + 0.12),
+                  2.25,
+                  pos.z + dir.dz * (CELL_SIZE / 2 + 0.12)
+                );
+                torchGroup.userData.isMazeWorld = true;
+                scene.add(torchGroup);
+
+                // 限制點光源數量維持 60FPS 流暢度
+                let pLight = null;
+                if (torchCount < 8) {
+                  pLight = new THREE.PointLight(0xf59e0b, 1.15, 11);
+                  pLight.position.copy(torchGroup.position);
+                  pLight.userData.isMazeWorld = true;
+                  scene.add(pLight);
+                  torchCount++;
+                }
+                state.torches.push({ flame, light: pLight, phase: Math.random() * Math.PI * 2 });
+              }
+            }
+          }
+        }
+      }
+
+      // 3. 紅隊 (1,1) 與 藍隊 (13,13) 出生基地光陣
+      const redBasePos = cellToWorld(1, 1);
+      const redPad = new THREE.Mesh(
+        new THREE.RingGeometry(0.6, 1.45, 24),
+        new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide })
+      );
+      redPad.rotation.x = -Math.PI / 2;
+      redPad.position.set(redBasePos.x, 0.03, redBasePos.z);
+      redPad.userData.isMazeWorld = true;
+      scene.add(redPad);
+
+      const blueBasePos = cellToWorld(MAZE_SIZE - 2, MAZE_SIZE - 2);
+      const bluePad = new THREE.Mesh(
+        new THREE.RingGeometry(0.6, 1.45, 24),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+      );
+      bluePad.rotation.x = -Math.PI / 2;
+      bluePad.position.set(blueBasePos.x, 0.03, blueBasePos.z);
+      bluePad.userData.isMazeWorld = true;
+      scene.add(bluePad);
+
+      // 4. 迷宮中央 (7,7) 「知識寶石神殿」
+      const shrinePos = cellToWorld(7, 7);
+      const pedestal = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.4, 1.7, 0.35, 16),
+        new THREE.MeshStandardMaterial({ color: 0x312e81, metalness: 0.5, roughness: 0.3 })
+      );
+      pedestal.position.set(shrinePos.x, 0.17, shrinePos.z);
+      pedestal.userData.isMazeWorld = true;
+      scene.add(pedestal);
+
+      shrineRingMesh = new THREE.Mesh(
+        new THREE.TorusGeometry(1.45, 0.1, 10, 32),
+        new THREE.MeshBasicMaterial({ color: 0xd946ef })
+      );
+      shrineRingMesh.rotation.x = Math.PI / 2;
+      shrineRingMesh.position.set(shrinePos.x, 0.38, shrinePos.z);
+      shrineRingMesh.userData.isMazeWorld = true;
+      scene.add(shrineRingMesh);
+
+      shrineCrystalMesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.65, 0),
+        new THREE.MeshStandardMaterial({ color: 0xf0abfc, emissive: 0xa855f7, emissiveIntensity: 0.9 })
+      );
+      shrineCrystalMesh.position.set(shrinePos.x, 1.85, shrinePos.z);
+      shrineCrystalMesh.userData.isMazeWorld = true;
+      scene.add(shrineCrystalMesh);
+
+      const shrineLight = new THREE.PointLight(0xd946ef, 1.5, 14);
+      shrineLight.position.set(shrinePos.x, 2.2, shrinePos.z);
+      shrineLight.userData.isMazeWorld = true;
+      scene.add(shrineLight);
+    }
+
+    function onWindowResize() {
+      if (!camera || !renderer) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    /**
+     * =========================================================================
+     * 模組 H：6 款專屬 3D 探險家角色模型 (隊伍光環、專屬頭飾、武器、頭頂名牌血條)
+     * =========================================================================
+     */
+    function createExplorer3DModel(player) {
+      const group = new THREE.Group();
+      const avCfg = AVATAR_STYLES.find(a => a.id === player.avatar) || AVATAR_STYLES[0];
+      const isRed = player.team === 'red';
+      const teamColor = isRed ? 0xf43f5e : 0x38bdf8;
+
+      // 1. 腳下紅/藍隊光環底座
+      const baseRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.55, 0.82, 24),
+        new THREE.MeshBasicMaterial({ color: teamColor, side: THREE.DoubleSide })
+      );
+      baseRing.rotation.x = -Math.PI / 2;
+      baseRing.position.y = 0.04;
+      group.add(baseRing);
+
+      // 2. 身體與探險披風
+      const bodyMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.46, 0.95, 14),
+        new THREE.MeshStandardMaterial({ color: avCfg.primary, roughness: 0.45 })
+      );
+      bodyMesh.position.y = 0.62;
+      group.add(bodyMesh);
+
+      const capeMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.56, 0.82, 0.12),
+        new THREE.MeshStandardMaterial({ color: teamColor, roughness: 0.6 })
+      );
+      capeMesh.position.set(0, 0.62, 0.34);
+      capeMesh.rotation.x = 0.18;
+      group.add(capeMesh);
+
+      // 3. Q版頭部與雙眼
+      const headMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.42, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.5 })
+      );
+      headMesh.position.y = 1.38;
+      group.add(headMesh);
+
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeMat);
+      eyeL.position.set(-0.14, 1.4, -0.38);
+      const eyeR = eyeL.clone();
+      eyeR.position.set(0.14, 1.4, -0.38);
+      group.add(eyeL, eyeR);
+
+      // 4. 依 6 款角色打造專屬頭飾
+      const hatMat = new THREE.MeshStandardMaterial({ color: avCfg.primary, metalness: 0.4, roughness: 0.3 });
+      const accentMat = new THREE.MeshStandardMaterial({ color: avCfg.gunGlow, emissive: avCfg.secondary, emissiveIntensity: 0.4 });
+
+      if (player.avatar === 'gold') {
+        // 太陽金：雙翼金羽皇家頭盔
+        const helm = new THREE.Mesh(new THREE.SphereGeometry(0.45, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), hatMat);
+        helm.position.y = 1.42;
+        const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.22), accentMat);
+        wingL.position.set(-0.46, 1.56, 0.05);
+        wingL.rotation.z = 0.3;
+        const wingR = wingL.clone();
+        wingR.position.set(0.46, 1.56, 0.05);
+        wingR.rotation.z = -0.3;
+        group.add(helm, wingL, wingR);
+      } else if (player.avatar === 'blue') {
+        // 閃電藍：尖頂閃電巫師帽
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.06, 16), hatMat);
+        brim.position.y = 1.72;
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.38, 0.75, 14), hatMat);
+        cone.position.y = 2.08;
+        cone.rotation.z = -0.15;
+        group.add(brim, cone);
+      } else if (player.avatar === 'red') {
+        // 烈焰紅：雙角維京戰盔
+        const helm = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), hatMat);
+        helm.position.y = 1.42;
+        const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.45, 10), accentMat);
+        hornL.position.set(-0.44, 1.72, 0);
+        hornL.rotation.z = 0.65;
+        const hornR = hornL.clone();
+        hornR.position.set(0.44, 1.72, 0);
+        hornR.rotation.z = -0.65;
+        group.add(helm, hornL, hornR);
+      } else if (player.avatar === 'green') {
+        // 翡翠綠：羽毛遊俠帽
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.48, 12), hatMat);
+        cap.position.y = 1.85;
+        const feather = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.14), accentMat);
+        feather.position.set(0.32, 1.96, 0.1);
+        feather.rotation.z = -0.45;
+        group.add(cap, feather);
+      } else if (player.avatar === 'purple') {
+        // 星辰紫：懸浮新月皇冠
+        const crown = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 8, 18), accentMat);
+        crown.rotation.x = Math.PI / 2;
+        crown.position.y = 1.88;
+        const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), accentMat);
+        star.position.y = 2.15;
+        group.add(crown, star);
+      } else {
+        // 冰晶青：六角冰晶皇冠
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.34, 0.25, 6), accentMat);
+        crown.position.y = 1.84;
+        group.add(crown);
+      }
+
+      // 5. 右手持魔法能量槍
+      const gun = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.16, 0.68),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: avCfg.primary, emissiveIntensity: 0.45 })
+      );
+      gun.position.set(0.45, 0.85, -0.35);
+      group.add(gun);
+
+      // 6. 頭頂懸浮名牌、寶石與血條精靈 (Sprite)
+      const labelCanvas = document.createElement('canvas');
+      labelCanvas.width = 256;
+      labelCanvas.height = 96;
+      const labelTex = new THREE.CanvasTexture(labelCanvas);
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTex, transparent: true }));
+      sprite.position.set(0, 2.55, 0);
+      sprite.scale.set(2.8, 1.05, 1);
+      group.add(sprite);
+
+      player.mesh = group;
+      player.labelCanvas = labelCanvas;
+      player.labelTex = labelTex;
+      player.lastLabelKey = '';
+      updateExplorerLabel(player);
+      scene.add(group);
+    }
+
+    function updateExplorerLabel(player) {
+      if (!player.labelCanvas) return;
+      const key = `${player.name}_${player.hp}_${player.gems}_${player.team}`;
+      if (player.lastLabelKey === key) return;
+      player.lastLabelKey = key;
+
+      const ctx = player.labelCanvas.getContext('2d');
+      ctx.clearRect(0, 0, 256, 96);
+
+      if (player.gems > 0) {
+        ctx.fillStyle = 'rgba(88, 28, 135, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(80, 2, 96, 25, 12);
+        ctx.fill();
+        ctx.fillStyle = '#f5d0fe';
+        ctx.font = '900 17px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`💎 ${player.gems}`, 128, 20);
+      }
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+      ctx.beginPath();
+      ctx.roundRect(22, 31, 212, 28, 10);
+      ctx.fill();
+
+      ctx.fillStyle = player.team === 'red' ? '#fda4af' : '#7dd3fc';
+      ctx.font = '900 16px "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${player.team === 'red' ? '🔴' : '🔵'} ${player.name}`, 128, 50);
+
+      // 血條
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(48, 64, 160, 14);
+      const ratio = Math.max(0, Math.min(1, player.hp / 100));
+      ctx.fillStyle = player.team === 'red' ? '#f43f5e' : '#38bdf8';
+      ctx.fillRect(50, 66, 156 * ratio, 10);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(48, 64, 160, 14);
+
+      player.labelTex.needsUpdate = true;
+    }
+
+    /**
+     * =========================================================================
+     * 模組 I：啟動對戰、玩家出生、AI 機器人補位與 MQTT 連線
+     * =========================================================================
+     */
+    function startGame() {
+      SoundFX.init();
+      state.roomCode = (document.getElementById('input-room').value || 'CLASS11').trim().toUpperCase();
+      state.enableBots = document.getElementById('toggle-bots').checked;
+      const rawName = (document.getElementById('input-name').value || '').trim();
+      state.playerName = rawName || `勇者${Math.floor(10 + Math.random() * 89)}`;
+
+      document.getElementById('lobby-screen').classList.add('hidden');
+      document.getElementById('game-hud').classList.remove('hidden');
+      document.getElementById('hud-room-code').textContent = state.roomCode;
+
+      if (!scene) initThreeEngine();
+
+      // 清理舊動態實體
+      Object.values(state.players).forEach(p => { if (p.mesh) scene.remove(p.mesh); });
+      state.players = {};
+      state.lasers.forEach(l => scene.remove(l.mesh));
+      state.lasers = [];
+      state.gems.forEach(g => scene.remove(g.mesh));
+      state.gems = [];
+      state.particles.forEach(pt => scene.remove(pt.mesh));
+      state.particles = [];
+
+      // 生成同房號確定性 3D 迷宮
+      state.mazeGrid = generateDeterministicMaze(state.roomCode);
+      buildMaze3DWorld();
+
+      state.inGame = true;
+      state.matchOver = false;
+      state.matchTimeLeft = state.matchDuration;
+      state.usedQuestions = [];
+
+      const isTeacher = state.selectedTeam === 'teacher';
+      if (isTeacher) {
+        document.getElementById('fps-crosshair').classList.add('hidden');
+        document.getElementById('student-status-card').classList.add('hidden');
+        document.getElementById('left-joystick-zone').classList.add('hidden');
+        document.getElementById('action-buttons-dock').classList.add('hidden');
+        document.getElementById('teacher-spectator-card').classList.remove('hidden');
+        if (firstPersonGunGroup) firstPersonGunGroup.visible = false;
+      } else {
+        document.getElementById('fps-crosshair').classList.remove('hidden');
+        document.getElementById('student-status-card').classList.remove('hidden');
+        document.getElementById('left-joystick-zone').classList.remove('hidden');
+        document.getElementById('action-buttons-dock').classList.remove('hidden');
+        document.getElementById('teacher-spectator-card').classList.add('hidden');
+
+        buildFirstPersonMagicGun();
+        firstPersonGunGroup.visible = true;
+
+        // 紅隊出生於 (1,1)，藍隊出生於 (13,13)
+        const spawnCell = state.selectedTeam === 'red' ? { gx: 1, gz: 1 } : { gx: MAZE_SIZE - 2, gz: MAZE_SIZE - 2 };
+        const spawnWorld = cellToWorld(spawnCell.gx, spawnCell.gz);
+
+        state.myX = spawnWorld.x;
+        state.myZ = spawnWorld.z;
+        state.myYaw = state.selectedTeam === 'red' ? Math.PI : 0;
+        state.myHp = 100;
+        state.myGems = 0;
+        state.myScore = 0;
+        state.myKills = 0;
+        state.myCorrectCount = 0;
+        state.ammo = 1; // 開局即有 1/1 發子彈
+        state.isDead = false;
+        state.invulnTimer = 2.0;
+
+        state.players[state.myId] = {
+          id: state.myId,
+          name: state.playerName,
+          team: state.selectedTeam,
+          avatar: state.selectedAvatar,
+          x: state.myX,
+          z: state.myZ,
+          yaw: state.myYaw,
+          hp: 100,
+          gems: 0,
+          score: 0,
+          kills: 0,
+          correctCount: 0,
+          ammo: 1,
+          isDead: false,
+          isBot: false,
+          mesh: null
+        };
+
+        updateGunVisualState();
+        updateStudentHUD();
+      }
+
+      // 初始在中央寶石神殿生成 3 顆知識寶石
+      const shrineCenter = cellToWorld(7, 7);
+      spawnGemAt(shrineCenter.x, shrineCenter.z - 1.2, `init_gem_1`);
+      spawnGemAt(shrineCenter.x + 1.2, shrineCenter.z + 1.0, `init_gem_2`);
+      spawnGemAt(shrineCenter.x - 1.2, shrineCenter.z + 1.0, `init_gem_3`);
+
+      // 自動加入 AI 機器人隊友/對手
+      if (state.enableBots) {
+        spawnInitialBots();
+      }
+
+      bindInputEvents();
+      connectMQTT();
+
+      lastTime = performance.now();
+      requestAnimationFrame(mainLoop);
+    }
+
+    function spawnInitialBots() {
+      const botSpecs = [
+        { id: 'bot_r1', name: '🤖 赤焰小紅', team: 'red', avatar: 'red', gx: 1, gz: 3 },
+        { id: 'bot_r2', name: '🤖 烈陽金騎', team: 'red', avatar: 'gold', gx: 3, gz: 1 },
+        { id: 'bot_r3', name: '🤖 翠風遊俠', team: 'red', avatar: 'green', gx: 1, gz: 5 },
+        { id: 'bot_b1', name: '🤖 雷電小藍', team: 'blue', avatar: 'blue', gx: 13, gz: 11 },
+        { id: 'bot_b2', name: '🤖 寒冰法師', team: 'blue', avatar: 'cyan', gx: 11, gz: 13 },
+        { id: 'bot_b3', name: '🤖 星辰占星', team: 'blue', avatar: 'purple', gx: 13, gz: 9 }
+      ];
+
+      // 若玩家已佔用某隊 1 名額，保留 2 名 AI 隊友 + 3 名 AI 對手
+      let redNeeded = state.selectedTeam === 'red' ? 2 : 3;
+      let blueNeeded = state.selectedTeam === 'blue' ? 2 : 3;
+
+      botSpecs.forEach(spec => {
+        if (spec.team === 'red' && redNeeded <= 0) return;
+        if (spec.team === 'blue' && blueNeeded <= 0) return;
+        if (spec.team === 'red') redNeeded--;
+        else blueNeeded--;
+
+        // 確保座標為走廊
+        let gx = spec.gx, gz = spec.gz;
+        if (state.mazeGrid[gz][gx] === 1) {
+          gx = spec.team === 'red' ? 1 : MAZE_SIZE - 2;
+          gz = spec.team === 'red' ? 1 : MAZE_SIZE - 2;
+        }
+        const pos = cellToWorld(gx, gz);
+        const bot = {
+          id: spec.id,
+          name: spec.name,
+          team: spec.team,
+          avatar: spec.avatar,
+          x: pos.x,
+          z: pos.z,
+          yaw: 0,
+          hp: 100,
+          gems: 0,
+          score: 0,
+          kills: 0,
+          correctCount: 0,
+          ammo: 1,
+          isDead: false,
+          isBot: true,
+          aiGoalX: cellToWorld(7, 7).x,
+          aiGoalZ: cellToWorld(7, 7).z,
+          aiThinkTimer: 0,
+          aiReloadTimer: 0
+        };
+        state.players[bot.id] = bot;
+        createExplorer3DModel(bot);
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 模組 J：MQTT 全班即時同步 (wss://broker.emqx.io:8084/mqtt)
+     * =========================================================================
+     */
+    function connectMQTT() {
+      if (state.mqttClient) {
+        try { state.mqttClient.end(true); } catch (e) {}
+      }
+      const badge = document.getElementById('hud-conn-status');
+      badge.textContent = '🟡 連線中...';
+      badge.className = 'text-amber-300';
+
+      const base = `tw/nani/g4/mazefps11/${state.roomCode}`;
+      try {
+        const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt', {
+          clientId: `mfps_${state.roomCode}_${state.myId}_${Math.floor(Math.random() * 999)}`,
+          clean: true,
+          reconnectPeriod: 3000
+        });
+        state.mqttClient = client;
+
+        client.on('connect', () => {
+          state.mqttConnected = true;
+          badge.textContent = '🟢 全班已連線';
+          badge.className = 'text-emerald-400';
+          client.subscribe(`${base}/#`);
+          if (state.selectedTeam !== 'teacher') {
+            broadcastMyState();
+          }
+        });
+
+        client.on('offline', () => {
+          state.mqttConnected = false;
+          badge.textContent = '🟡 單機離線';
+          badge.className = 'text-amber-300';
+        });
+
+        client.on('message', (topic, msg) => {
+          try {
+            const data = JSON.parse(msg.toString());
+            if (topic === `${base}/pos`) {
+              handleRemotePlayerUpdate(data);
+            } else if (topic === `${base}/fire`) {
+              if (data.ownerId !== state.myId) {
+                spawnLaserProjectile(data.ownerId, data.team, data.x, data.z, data.yaw, false);
+              }
+            } else if (topic === `${base}/hit`) {
+              if (data.targetId === state.myId && !state.isDead) {
+                applyDamageToSelf(35, data.attackerName);
+              }
+            } else if (topic === `${base}/gem_take`) {
+              removeGemById(data.gemId);
+            } else if (topic === `${base}/gem_drop`) {
+              if (!state.gems.some(g => g.id === data.id)) {
+                spawnGemAt(data.x, data.z, data.id);
+              }
+            } else if (topic === `${base}/reset`) {
+              showTicker('🔄 老師已重置本局對戰！重新出發！');
+              setTimeout(() => startGame(), 400);
+            }
+          } catch (e) {}
+        });
+      } catch (e) {
+        badge.textContent = '🟡 離線AI模式';
+      }
+    }
+
+    function sendMqtt(sub, payload) {
+      if (!state.mqttClient || !state.mqttConnected) return;
+      state.mqttClient.publish(`tw/nani/g4/mazefps11/${state.roomCode}/${sub}`, JSON.stringify(payload));
+    }
+
+    function broadcastMyState() {
+      if (state.selectedTeam === 'teacher') return;
+      const me = state.players[state.myId];
+      if (!me) return;
+      sendMqtt('pos', {
+        id: me.id,
+        name: me.name,
+        team: me.team,
+        avatar: me.avatar,
+        x: Number(state.myX.toFixed(2)),
+        z: Number(state.myZ.toFixed(2)),
+        yaw: Number(state.myYaw.toFixed(2)),
+        hp: state.myHp,
+        gems: state.myGems,
+        score: state.myScore,
+        kills: state.myKills,
+        correctCount: state.myCorrectCount,
+        ammo: state.ammo,
+        isDead: state.isDead
+      });
+    }
+
+    function handleRemotePlayerUpdate(data) {
+      if (!data || data.id === state.myId) return;
+      let p = state.players[data.id];
+      if (!p) {
+        p = {
+          id: data.id,
+          name: data.name,
+          team: data.team,
+          avatar: data.avatar || 'gold',
+          x: data.x,
+          z: data.z,
+          targetX: data.x,
+          targetZ: data.z,
+          yaw: data.yaw,
+          hp: data.hp,
+          gems: data.gems || 0,
+          score: data.score || 0,
+          kills: data.kills || 0,
+          correctCount: data.correctCount || 0,
+          ammo: data.ammo ?? 1,
+          isDead: !!data.isDead,
+          isBot: false
+        };
+        state.players[data.id] = p;
+        createExplorer3DModel(p);
+        showTicker(`👋 ${data.name} (${data.team === 'red' ? '🔴紅隊' : '🔵藍隊'}) 加入了迷宮！`);
+
+        // 若有真人同學進房，移除一個同隊 AI 機器人維持人數平衡
+        const bot = Object.values(state.players).find(b => b.isBot && b.team === data.team);
+        if (bot) {
+          if (bot.mesh) scene.remove(bot.mesh);
+          delete state.players[bot.id];
+        }
+      } else {
+        p.targetX = data.x;
+        p.targetZ = data.z;
+        p.yaw = data.yaw;
+        p.hp = data.hp;
+        p.gems = data.gems || 0;
+        p.score = data.score || 0;
+        p.kills = data.kills || 0;
+        p.correctCount = data.correctCount || 0;
+        p.ammo = data.ammo ?? 1;
+        p.isDead = !!data.isDead;
+      }
+    }
+
+    function teacherResetMatch() {
+      sendMqtt('reset', { ts: Date.now() });
+      startGame();
+    }
+
+    /**
+     * =========================================================================
+     * 模組 K：雙平台操作事件綁定 (電腦鍵鼠 + 平板搖桿與滑動視角)
+     * =========================================================================
+     */
+    let inputBound = false;
+    function bindInputEvents() {
+      if (inputBound) return;
+      inputBound = true;
+
+      // 鍵盤移動、轉向與空白鍵開火
+      window.addEventListener('keydown', (e) => {
+        state.keys[e.code] = true;
+        if (e.code === 'Space' && state.inGame && state.selectedTeam !== 'teacher' && !state.isDead && !isQuizOpen()) {
+          e.preventDefault();
+          triggerPlayerFire();
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        state.keys[e.code] = false;
+      });
+
+      // 滑鼠拖曳旋轉第一人稱視角 (或老師俯瞰角度)
+      const canvas = document.getElementById('threeCanvas');
+      canvas.addEventListener('mousedown', (e) => {
+        if (!state.inGame) return;
+        state.mouseDrag.active = true;
+        state.mouseDrag.lastX = e.clientX;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!state.inGame || !state.mouseDrag.active) return;
+        const dx = e.clientX - state.mouseDrag.lastX;
+        state.mouseDrag.lastX = e.clientX;
+        if (state.selectedTeam === 'teacher') {
+          state.spectatorYaw -= dx * 0.006;
+        } else if (!isQuizOpen()) {
+          state.myYaw -= dx * 0.0055;
+        }
+      });
+      window.addEventListener('mouseup', () => {
+        state.mouseDrag.active = false;
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        if (state.selectedTeam === 'teacher') {
+          state.spectatorZoom = Math.max(0.6, Math.min(1.45, state.spectatorZoom + e.deltaY * 0.0008));
+        }
+      }, { passive: true });
+
+      // 右側螢幕觸控滑動旋轉第一人稱視角
+      const lookZone = document.getElementById('look-touch-zone');
+      lookZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        state.lookTouch.active = true;
+        state.lookTouch.id = t.identifier;
+        state.lookTouch.lastX = t.clientX;
+      }, { passive: false });
+
+      lookZone.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (state.lookTouch.active && t.identifier === state.lookTouch.id) {
+            const dx = t.clientX - state.lookTouch.lastX;
+            state.lookTouch.lastX = t.clientX;
+            if (state.selectedTeam === 'teacher') {
+              state.spectatorYaw -= dx * 0.007;
+            } else if (!isQuizOpen()) {
+              state.myYaw -= dx * 0.0065;
+            }
+          }
+        }
+      }, { passive: false });
+
+      const endLook = (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === state.lookTouch.id) {
+            state.lookTouch.active = false;
+            state.lookTouch.id = null;
+          }
+        }
+      };
+      lookZone.addEventListener('touchend', endLook);
+      lookZone.addEventListener('touchcancel', endLook);
+
+      // 左下角虛擬移動搖桿
+      const joyZone = document.getElementById('left-joystick-zone');
+      const joyKnob = document.getElementById('left-joystick-knob');
+      const maxR = 42;
+
+      joyZone.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        const t = e.changedTouches[0];
+        state.leftJoy.active = true;
+        state.leftJoy.id = t.identifier;
+        updateJoyKnob(t, joyZone, joyKnob, maxR);
+      }, { passive: false });
+
+      joyZone.addEventListener('touchmove', (e) => {
+        e.preventDefault();
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (state.leftJoy.active && t.identifier === state.leftJoy.id) {
+            updateJoyKnob(t, joyZone, joyKnob, maxR);
+          }
+        }
+      }, { passive: false });
+
+      const endJoy = (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === state.leftJoy.id) {
+            state.leftJoy.active = false;
+            state.leftJoy.id = null;
+            state.leftJoy.dx = 0;
+            state.leftJoy.dy = 0;
+            joyKnob.style.transform = 'translate(0px, 0px)';
+          }
+        }
+      };
+      joyZone.addEventListener('touchend', endJoy);
+      joyZone.addEventListener('touchcancel', endJoy);
+
+      // 輔助轉向按鈕
+      const btnL = document.getElementById('btn-turn-left');
+      const btnR = document.getElementById('btn-turn-right');
+      btnL.addEventListener('touchstart', (e) => { e.preventDefault(); state.turnBtnLeft = true; });
+      btnL.addEventListener('touchend', () => { state.turnBtnLeft = false; });
+      btnR.addEventListener('touchstart', (e) => { e.preventDefault(); state.turnBtnRight = true; });
+      btnR.addEventListener('touchend', () => { state.turnBtnRight = false; });
+    }
+
+    function updateJoyKnob(touch, zone, knob, maxR) {
+      const rect = zone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = touch.clientX - cx;
+      let dy = touch.clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      state.leftJoy.dx = dx / maxR;
+      state.leftJoy.dy = dy / maxR;
+    }
+
+    /**
+     * =========================================================================
+     * 模組 L：第一人稱開火射擊、雷射軌跡與「每開 1 槍 / 復活必答題」機制
+     * =========================================================================
+     */
+    function triggerPlayerFire() {
+      if (state.selectedTeam === 'teacher' || state.isDead || state.matchOver) return;
+
+      // 若彈倉為 0，直接彈出答題視窗要求答對 1 題上膛！
+      if (state.ammo <= 0) {
+        openReloadQuizModal();
+        return;
+      }
+
+      // 消耗唯一 1 發子彈 -> 立即變為 0/1
+      state.ammo = 0;
+      const me = state.players[state.myId];
+      if (me) me.ammo = 0;
+
+      // 武器後座力、槍口閃光與雷射音效
+      state.gunRecoil = 1.0;
+      state.gunFlashTimer = 0.08;
+      if (gunMuzzleFlashMesh) gunMuzzleFlashMesh.visible = true;
+      SoundFX.shootLaser();
+      updateGunVisualState();
+      updateStudentHUD();
+
+      // 發射 3D 魔法雷射彈
+      spawnLaserProjectile(state.myId, state.selectedTeam, state.myX, state.myZ, state.myYaw, true);
+      sendMqtt('fire', {
+        ownerId: state.myId,
+        team: state.selectedTeam,
+        x: state.myX,
+        z: state.myZ,
+        yaw: state.myYaw
+      });
+      broadcastMyState();
+
+      // 開槍後 0.35 秒自動彈出答題視窗要求答對 1 題上膛
+      setTimeout(() => {
+        if (state.inGame && !state.matchOver && !state.isDead && state.ammo <= 0 && !isQuizOpen()) {
+          openReloadQuizModal();
+        }
+      }, 350);
+    }
+
+    function spawnLaserProjectile(ownerId, team, x, z, yaw, isLocal) {
+      // 朝向為 yaw：在 Three.js 中朝 -Z 為 yaw=0，故前進向量為 (-sin(yaw), -cos(yaw))
+      const dirX = -Math.sin(yaw);
+      const dirZ = -Math.cos(yaw);
+      const colorHex = team === 'red' ? 0xf43f5e : 0x38bdf8;
+
+      const geo = new THREE.CylinderGeometry(0.08, 0.08, 1.35, 8);
+      geo.rotateX(Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(x + dirX * 0.9, 1.25, z + dirZ * 0.9);
+      mesh.rotation.y = yaw;
+      scene.add(mesh);
+
+      state.lasers.push({
+        ownerId,
+        team,
+        x: mesh.position.x,
+        z: mesh.position.z,
+        vx: dirX * 28,
+        vz: dirZ * 28,
+        traveled: 0,
+        maxRange: 26,
+        mesh
+      });
+    }
+
+    function isQuizOpen() {
+      return !document.getElementById('quiz-modal').classList.contains('hidden');
+    }
+
+    function getRandomLesson11Question() {
+      if (state.usedQuestions.length >= QUIZ_BANK.length) {
+        state.usedQuestions = [];
+      }
+      const pool = [];
+      for (let i = 0; i < QUIZ_BANK.length; i++) {
+        if (!state.usedQuestions.includes(i)) pool.push(i);
+      }
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      state.usedQuestions.push(pick);
+      return QUIZ_BANK[pick];
+    }
+
+    function openReloadQuizModal() {
+      if (state.selectedTeam === 'teacher' || state.isDead || state.matchOver) return;
+      state.quizMode = 'reload';
+      renderQuizDialog('🔫 彈倉已空 (0/1)！答對 1 題立即上膛！', 'bg-amber-400 text-slate-950', true);
+    }
+
+    function openRespawnQuizModal() {
+      if (state.selectedTeam === 'teacher' || state.matchOver) return;
+      state.quizMode = 'respawn';
+      renderQuizDialog('💀 你已陣亡！答對 1 題立即滿血復活！', 'bg-rose-600 text-white', false);
+    }
+
+    function renderQuizDialog(badgeLabel, badgeClass, allowTempClose) {
+      state.quizLock = false;
+      state.currentQuestion = getRandomLesson11Question();
+
+      const badge = document.getElementById('quiz-mode-badge');
+      badge.textContent = badgeLabel;
+      badge.className = `px-3 py-1 rounded-full text-xs sm:text-sm font-black ${badgeClass}`;
+
+      document.getElementById('quiz-streak-badge').textContent = `🔥 連對：${state.quizStreak} 題`;
+      document.getElementById('quiz-question-text').textContent = state.currentQuestion.q;
+
+      const fb = document.getElementById('quiz-feedback');
+      fb.classList.add('hidden');
+
+      document.getElementById('btn-temp-close-quiz').style.display = allowTempClose ? 'inline-block' : 'none';
+
+      const grid = document.getElementById('quiz-options-grid');
+      grid.innerHTML = state.currentQuestion.options.map((opt, idx) => `
+        <button type="button" id="quiz-opt-${idx}" onclick="handleQuizChoice(${idx})"
+                class="w-full text-left px-4 py-3 sm:py-3.5 rounded-2xl bg-slate-800 hover:bg-indigo-900/80 border-2 border-slate-600 hover:border-amber-400 font-black text-sm sm:text-base text-white transition active:scale-98 cursor-pointer">
+          ${opt}
+        </button>
+      `).join('');
+
+      document.getElementById('quiz-modal').classList.remove('hidden');
+    }
+
+    function handleQuizChoice(idx) {
+      if (state.quizLock || !state.currentQuestion) return;
+      state.quizLock = true;
+
+      const correct = state.currentQuestion.ans;
+      const fb = document.getElementById('quiz-feedback');
+      const card = document.getElementById('quiz-card');
+
+      if (idx === correct) {
+        // 答對了！
+        SoundFX.quizCorrect();
+        state.quizStreak++;
+        state.myCorrectCount++;
+        state.myScore += 100;
+
+        const btn = document.getElementById(`quiz-opt-${idx}`);
+        if (btn) btn.className = "w-full text-left px-4 py-3 sm:py-3.5 rounded-2xl bg-emerald-600 border-2 border-emerald-200 font-black text-sm sm:text-base text-white";
+
+        fb.classList.remove('hidden');
+        fb.className = "mt-3 p-3 rounded-2xl text-center font-black text-xs sm:text-sm bg-emerald-950/95 border border-emerald-400 text-emerald-200";
+
+        if (state.quizMode === 'reload') {
+          fb.textContent = `✅ 答對了！喀嚓！能量槍已上膛 (1/1)！💡 ${state.currentQuestion.exp}`;
+          setTimeout(() => {
+            document.getElementById('quiz-modal').classList.add('hidden');
+            state.ammo = 1;
+            const me = state.players[state.myId];
+            if (me) {
+              me.ammo = 1;
+              me.correctCount = state.myCorrectCount;
+              me.score = state.myScore;
+            }
+            SoundFX.reloadCock();
+            updateGunVisualState();
+            updateStudentHUD();
+            broadcastMyState();
+          }, 650);
+        } else {
+          fb.textContent = `🎉 答對了！滿血 (100 HP) 並帶著 1/1 滿彈重返戰場！`;
+          setTimeout(() => {
+            document.getElementById('quiz-modal').classList.add('hidden');
+            respawnSelf();
+          }, 700);
+        }
+      } else {
+        // 答錯了：顯示解析與正解，自動換下一題直到答對
+        SoundFX.quizWrong();
+        state.quizStreak = 0;
+        card.classList.remove('animate-shake');
+        void card.offsetWidth;
+        card.classList.add('animate-shake');
+
+        const wrongBtn = document.getElementById(`quiz-opt-${idx}`);
+        if (wrongBtn) wrongBtn.className = "w-full text-left px-4 py-3 sm:py-3.5 rounded-2xl bg-rose-700 border-2 border-rose-300 font-black text-sm sm:text-base text-white";
+        const rightBtn = document.getElementById(`quiz-opt-${correct}`);
+        if (rightBtn) rightBtn.className = "w-full text-left px-4 py-3 sm:py-3.5 rounded-2xl bg-emerald-700/80 border-2 border-emerald-300 font-black text-sm sm:text-base text-white";
+
+        fb.classList.remove('hidden');
+        fb.className = "mt-3 p-3 rounded-2xl text-center font-black text-xs sm:text-sm bg-rose-950/95 border border-rose-400 text-rose-200";
+        fb.textContent = `❌ 答錯囉！正解為「${state.currentQuestion.options[correct]}」（${state.currentQuestion.exp}），即將切換下一題...`;
+
+        setTimeout(() => {
+          if (state.quizMode === 'reload') openReloadQuizModal();
+          else openRespawnQuizModal();
+        }, 1500);
+      }
+    }
+
+    function closeQuizTemporarily() {
+      document.getElementById('quiz-modal').classList.add('hidden');
+    }
+
+    function respawnSelf() {
+      const spawnCell = state.selectedTeam === 'red' ? { gx: 1, gz: 1 } : { gx: MAZE_SIZE - 2, gz: MAZE_SIZE - 2 };
+      const spawnWorld = cellToWorld(spawnCell.gx, spawnCell.gz);
+
+      state.isDead = false;
+      state.myHp = 100;
+      state.ammo = 1;
+      state.myX = spawnWorld.x;
+      state.myZ = spawnWorld.z;
+      state.myYaw = state.selectedTeam === 'red' ? Math.PI : 0;
+      state.invulnTimer = 2.5;
+
+      const me = state.players[state.myId];
+      if (me) {
+        me.isDead = false;
+        me.hp = 100;
+        me.ammo = 1;
+        me.x = state.myX;
+        me.z = state.myZ;
+        me.correctCount = state.myCorrectCount;
+        me.score = state.myScore;
+      }
+
+      SoundFX.reloadCock();
+      updateGunVisualState();
+      updateStudentHUD();
+      broadcastMyState();
+      showTicker(`⚡ ${state.playerName} 答題復活，滿血重返出生點！`);
+    }
+
+    /**
+     * =========================================================================
+     * 模組 M：受傷、陣亡噴落寶石、寶石生成與拾取
+     * =========================================================================
+     */
+    function applyDamageToSelf(dmg, attackerName) {
+      if (state.isDead || state.matchOver || state.invulnTimer > 0) return;
+      state.myHp = Math.max(0, state.myHp - dmg);
+      SoundFX.hurt();
+
+      // 畫面紅光閃爍
+      const flash = document.getElementById('damage-flash');
+      flash.style.backgroundColor = 'rgba(225, 29, 72, 0.38)';
+      setTimeout(() => { flash.style.backgroundColor = 'rgba(225, 29, 72, 0)'; }, 160);
+
+      const me = state.players[state.myId];
+      if (me) me.hp = state.myHp;
+      updateStudentHUD();
+
+      if (state.myHp <= 0) {
+        handlePlayerEliminated(me, attackerName);
+      }
+      broadcastMyState();
+    }
+
+    function handlePlayerEliminated(player, killerName) {
+      if (!player || player.isDead) return;
+      player.isDead = true;
+      player.hp = 0;
+      if (player.mesh) player.mesh.visible = false;
+
+      // 噴落身上所有寶石到迷宮地板
+      const dropCount = player.gems;
+      player.gems = 0;
+      for (let i = 0; i < dropCount; i++) {
+        const ang = (Math.PI * 2 * i) / Math.max(1, dropCount);
+        const gx = Number((player.x + Math.cos(ang) * 0.9).toFixed(2));
+        const gz = Number((player.z + Math.sin(ang) * 0.9).toFixed(2));
+        const gemId = `drop_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        spawnGemAt(gx, gz, gemId);
+        sendMqtt('gem_drop', { id: gemId, x: gx, z: gz });
+      }
+
+      spawnParticleBurst(player.x, 1.1, player.z, 0xfacc15, 14);
+      showTicker(`💥 ${player.name} 被 ${killerName} 擊倒${dropCount > 0 ? `，噴落了 ${dropCount} 顆知識寶石！` : '！'}`);
+
+      if (player.id === state.myId) {
+        state.isDead = true;
+        state.myGems = 0;
+        updateStudentHUD();
+        openRespawnQuizModal();
+      } else if (player.isBot) {
+        // AI 機器人 4.5 秒後答題復活
+        setTimeout(() => {
+          if (!state.inGame || state.matchOver) return;
+          const sc = player.team === 'red' ? { gx: 1, gz: 1 } : { gx: MAZE_SIZE - 2, gz: MAZE_SIZE - 2 };
+          const sw = cellToWorld(sc.gx, sc.gz);
+          player.isDead = false;
+          player.hp = 100;
+          player.ammo = 1;
+          player.x = sw.x;
+          player.z = sw.z;
+          if (player.mesh) player.mesh.visible = true;
+        }, 4500);
+      }
+    }
+
+    function spawnGemAt(x, z, id = null) {
+      const gemId = id || `gem_${state.roomCode}_${state.gemCounter++}`;
+      const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.45, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xf0abfc,
+          emissive: 0xa855f7,
+          emissiveIntensity: 0.85
+        })
+      );
+      mesh.position.set(x, 0.85, z);
+      scene.add(mesh);
+
+      state.gems.push({
+        id: gemId,
+        x,
+        z,
+        mesh,
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+
+    function removeGemById(gemId) {
+      const idx = state.gems.findIndex(g => g.id === gemId);
+      if (idx !== -1) {
+        scene.remove(state.gems[idx].mesh);
+        state.gems.splice(idx, 1);
+      }
+    }
+
+    function spawnParticleBurst(x, y, z, colorHex, count = 8) {
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.16, 0.16),
+          new THREE.MeshBasicMaterial({ color: colorHex })
+        );
+        mesh.position.set(x, y, z);
+        scene.add(mesh);
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2 + Math.random() * 4.5;
+        state.particles.push({
+          mesh,
+          vx: Math.cos(ang) * spd,
+          vy: 2.5 + Math.random() * 3.5,
+          vz: Math.sin(ang) * spd,
+          life: 0.45 + Math.random() * 0.2
+        });
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 模組 N：圓形碰撞盒滑動推離演算法 (嚴格九宮格迷宮牆壁防穿牆)
+     * =========================================================================
+     */
+    function isWallCell(gx, gz) {
+      if (gx < 0 || gx >= MAZE_SIZE || gz < 0 || gz >= MAZE_SIZE) return true;
+      return state.mazeGrid[gz][gx] === 1;
+    }
+
+    function resolveMazeCircleCollision(wx, wz, radius) {
+      let rx = wx;
+      let rz = wz;
+      const centerCell = worldToCell(rx, rz);
+
+      // 檢測周圍九宮格 (3x3) 迷宮牆壁方塊
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const cgx = centerCell.gx + dx;
+          const cgz = centerCell.gz + dz;
+          if (!isWallCell(cgx, cgz)) continue;
+
+          const wallCenter = cellToWorld(cgx, cgz);
+          const half = CELL_SIZE / 2;
+          const minX = wallCenter.x - half;
+          const maxX = wallCenter.x + half;
+          const minZ = wallCenter.z - half;
+          const maxZ = wallCenter.z + half;
+
+          // 找方形牆壁上距離圓心最近的點
+          const closestX = Math.max(minX, Math.min(rx, maxX));
+          const closestZ = Math.max(minZ, Math.min(rz, maxZ));
+          const distX = rx - closestX;
+          const distZ = rz - closestZ;
+          const distSq = distX * distX + distZ * distZ;
+
+          if (distSq < radius * radius) {
+            const dist = Math.sqrt(distSq);
+            if (dist > 0.0001) {
+              const push = radius - dist;
+              rx += (distX / dist) * push;
+              rz += (distZ / dist) * push;
+            } else {
+              rx += radius;
+            }
+          }
+        }
+      }
+      return { x: rx, z: rz };
+    }
+
+    /**
+     * =========================================================================
+     * 模組 O：主遊戲迴圈、AI 巡邏搶寶石、雷達小地圖繪製與結算
+     * =========================================================================
+     */
+    let lastTime = performance.now();
+
+    function mainLoop(now) {
+      if (!state.inGame) return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      if (!state.matchOver) {
+        updateTimersAndShrine(dt);
+        if (state.selectedTeam !== 'teacher') {
+          updateFirstPersonPlayer(dt);
+        }
+        updateBotsBehavior(dt);
+        updateRemotePlayersLerp(dt);
+        updateLaserProjectiles(dt);
+        updateGemsLogic(dt);
+        updateTeamTotalsUI();
+      }
+
+      updateTorchLights(now);
+      updateParticles(dt);
+      updateCameraAndGun(dt);
+      renderRadarMinimap();
+
+      if (state.selectedTeam !== 'teacher' && now - state.lastBroadcast > 120) {
+        state.lastBroadcast = now;
+        broadcastMyState();
+      }
+
+      renderer.render(scene, camera);
+      requestAnimationFrame(mainLoop);
+    }
+
+    function updateTimersAndShrine(dt) {
+      // 神殿水晶旋轉
+      if (shrineCrystalMesh) {
+        shrineCrystalMesh.rotation.y += dt * 1.9;
+        shrineCrystalMesh.position.y = 1.85 + Math.sin(performance.now() * 0.004) * 0.18;
+      }
+
+      // 每 5 秒在中央知識神殿附近湧出 1 顆知識寶石 (場上最多 12 顆)
+      state.gemSpawnTimer -= dt;
+      if (state.gemSpawnTimer <= 0) {
+        state.gemSpawnTimer = 5.0;
+        if (state.gems.length < 12) {
+          const center = cellToWorld(7, 7);
+          const ang = Math.random() * Math.PI * 2;
+          const r = 1.0 + Math.random() * 1.8;
+          const gx = Number((center.x + Math.cos(ang) * r).toFixed(2));
+          const gz = Number((center.z + Math.sin(ang) * r).toFixed(2));
+          const id = `shrine_${state.roomCode}_${Date.now()}_${Math.floor(Math.random() * 99)}`;
+          spawnGemAt(gx, gz, id);
+          sendMqtt('gem_drop', { id, x: gx, z: gz });
+        }
+      }
+
+      // 180 秒倒數計時
+      state.matchTimeLeft = Math.max(0, state.matchTimeLeft - dt);
+      const m = Math.floor(state.matchTimeLeft / 60);
+      const s = Math.floor(state.matchTimeLeft % 60);
+      document.getElementById('hud-timer').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+
+      if (state.matchTimeLeft <= 0 && !state.matchOver) {
+        concludeMatch();
+      }
+    }
+
+    function updateFirstPersonPlayer(dt) {
+      if (state.invulnTimer > 0) state.invulnTimer = Math.max(0, state.invulnTimer - dt);
+      if (state.isDead) return;
+
+      // 左右轉向 (Q / E 鍵或手機輔助轉向鈕)
+      const turnSpeed = 2.35;
+      if (state.keys['KeyQ'] || state.turnBtnLeft) state.myYaw += turnSpeed * dt;
+      if (state.keys['KeyE'] || state.turnBtnRight) state.myYaw -= turnSpeed * dt;
+
+      // 前後左右移動輸入
+      let forwardInput = 0;
+      let strafeInput = 0;
+      if (state.keys['KeyW'] || state.keys['ArrowUp']) forwardInput += 1;
+      if (state.keys['KeyS'] || state.keys['ArrowDown']) forwardInput -= 1;
+      if (state.keys['KeyA'] || state.keys['ArrowLeft']) strafeInput -= 1;
+      if (state.keys['KeyD'] || state.keys['ArrowRight']) strafeInput += 1;
+
+      if (state.leftJoy.active) {
+        forwardInput += -state.leftJoy.dy;
+        strafeInput += state.leftJoy.dx;
+      }
+
+      const mag = Math.hypot(forwardInput, strafeInput);
+      if (mag > 0.02) {
+        const norm = Math.min(1, mag);
+        forwardInput = (forwardInput / mag) * norm;
+        strafeInput = (strafeInput / mag) * norm;
+
+        // 朝向為 myYaw：前方向量 (-sin(yaw), -cos(yaw))，右方向量 (cos(yaw), -sin(yaw))
+        const fwdX = -Math.sin(state.myYaw);
+        const fwdZ = -Math.cos(state.myYaw);
+        const rightX = Math.cos(state.myYaw);
+        const rightZ = -Math.sin(state.myYaw);
+
+        const moveSpeed = 6.8;
+        const vx = (fwdX * forwardInput + rightX * strafeInput) * moveSpeed;
+        const vz = (fwdZ * forwardInput + rightZ * strafeInput) * moveSpeed;
+
+        const resolved = resolveMazeCircleCollision(state.myX + vx * dt, state.myZ + vz * dt, PLAYER_RADIUS);
+        state.myX = resolved.x;
+        state.myZ = resolved.z;
+
+        state.walkBobPhase += dt * 11;
+      }
+
+      const me = state.players[state.myId];
+      if (me) {
+        me.x = state.myX;
+        me.z = state.myZ;
+        me.yaw = state.myYaw;
+      }
+
+      // 準心鎖定偵測 (射線前方是否有敵方玩家或 AI)
+      updateCrosshairAimLock();
+    }
+
+    function updateCrosshairAimLock() {
+      const ring = document.getElementById('crosshair-ring');
+      const dot = document.getElementById('crosshair-dot');
+      const tag = document.getElementById('crosshair-target-tag');
+      if (!ring || state.isDead) return;
+
+      const fwdX = -Math.sin(state.myYaw);
+      const fwdZ = -Math.cos(state.myYaw);
+      let locked = false;
+
+      Object.values(state.players).forEach(other => {
+        if (other.id === state.myId || other.team === state.selectedTeam || other.isDead) return;
+        const dx = other.x - state.myX;
+        const dz = other.z - state.myZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 22) {
+          const dotProd = (dx / dist) * fwdX + (dz / dist) * fwdZ;
+          if (dotProd > 0.96 && hasClearLineOfSight(state.myX, state.myZ, other.x, other.z)) {
+            locked = true;
+          }
+        }
+      });
+
+      if (locked) {
+        ring.className = "w-11 h-11 rounded-full border-2 border-rose-500 scale-110 flex items-center justify-center transition-all duration-100";
+        dot.className = "w-2 h-2 rounded-full bg-rose-500";
+        tag.classList.remove('hidden');
+      } else {
+        ring.className = "w-9 h-9 rounded-full border-2 border-amber-300/85 flex items-center justify-center transition-all duration-100";
+        dot.className = "w-1.5 h-1.5 rounded-full bg-amber-300";
+        tag.classList.add('hidden');
+      }
+    }
+
+    function hasClearLineOfSight(x1, z1, x2, z2) {
+      const steps = Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 1.0);
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const cx = x1 + (x2 - x1) * t;
+        const cz = z1 + (z2 - z1) * t;
+        const cell = worldToCell(cx, cz);
+        if (isWallCell(cell.gx, cell.gz)) return false;
+      }
+      return true;
+    }
+
+    function updateBotsBehavior(dt) {
+      Object.values(state.players).forEach(bot => {
+        if (!bot.isBot || bot.isDead) return;
+
+        // 模擬答題上膛冷卻 (約 3.4 秒上膛一發)
+        if (bot.ammo <= 0) {
+          bot.aiReloadTimer -= dt;
+          if (bot.aiReloadTimer <= 0) {
+            bot.ammo = 1;
+            bot.correctCount++;
+            bot.score += 100;
+          }
+        }
+
+        bot.aiThinkTimer -= dt;
+        if (bot.aiThinkTimer <= 0) {
+          bot.aiThinkTimer = 0.7 + Math.random() * 0.6;
+          // 選擇相鄰可走的迷宮格子或朝向寶石前進
+          const curCell = worldToCell(bot.x, bot.z);
+          const neighbors = [
+            { gx: curCell.gx + 1, gz: curCell.gz },
+            { gx: curCell.gx - 1, gz: curCell.gz },
+            { gx: curCell.gx, gz: curCell.gz + 1 },
+            { gx: curCell.gx, gz: curCell.gz - 1 }
+          ].filter(c => !isWallCell(c.gx, c.gz));
+
+          if (neighbors.length > 0) {
+            // 優先往中央神殿 (7,7) 或場上寶石方向靠攏
+            let targetPos = cellToWorld(7, 7);
+            if (state.gems.length > 0) {
+              const g = state.gems[0];
+              targetPos = { x: g.x, z: g.z };
+            }
+            neighbors.sort((a, b) => {
+              const wa = cellToWorld(a.gx, a.gz);
+              const wb = cellToWorld(b.gx, b.gz);
+              const da = Math.hypot(wa.x - targetPos.x, wa.z - targetPos.z) + (Math.random() - 0.5) * 8;
+              const db = Math.hypot(wb.x - targetPos.x, wb.z - targetPos.z) + (Math.random() - 0.5) * 8;
+              return da - db;
+            });
+            const chosenWorld = cellToWorld(neighbors[0].gx, neighbors[0].gz);
+            bot.aiGoalX = chosenWorld.x;
+            bot.aiGoalZ = chosenWorld.z;
+          }
+        }
+
+        const dx = bot.aiGoalX - bot.x;
+        const dz = bot.aiGoalZ - bot.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.25) {
+          const spd = 4.6;
+          const res = resolveMazeCircleCollision(bot.x + (dx / d) * spd * dt, bot.z + (dz / d) * spd * dt, PLAYER_RADIUS);
+          bot.x = res.x;
+          bot.z = res.z;
+          bot.yaw = Math.atan2(-dx, -dz);
+        }
+
+        // 偵測視線內敵人並開火
+        if (bot.ammo > 0) {
+          const enemy = Object.values(state.players).find(other => {
+            if (other.id === bot.id || other.team === bot.team || other.isDead) return false;
+            const dist = Math.hypot(other.x - bot.x, other.z - bot.z);
+            return dist < 16 && hasClearLineOfSight(bot.x, bot.z, other.x, other.z);
+          });
+          if (enemy) {
+            bot.yaw = Math.atan2(-(enemy.x - bot.x), -(enemy.z - bot.z));
+            bot.ammo = 0;
+            bot.aiReloadTimer = 3.4;
+            spawnLaserProjectile(bot.id, bot.team, bot.x, bot.z, bot.yaw, false);
+          }
+        }
+
+        if (bot.mesh) {
+          bot.mesh.position.set(bot.x, 0, bot.z);
+          bot.mesh.rotation.y = bot.yaw;
+          updateExplorerLabel(bot);
+        }
+      });
+    }
+
+    function updateRemotePlayersLerp(dt) {
+      Object.values(state.players).forEach(p => {
+        if (p.id === state.myId || p.isBot) return;
+        if (p.targetX !== undefined) {
+          p.x += (p.targetX - p.x) * Math.min(1, dt * 12);
+          p.z += (p.targetZ - p.z) * Math.min(1, dt * 12);
+        }
+        if (p.mesh) {
+          p.mesh.visible = !p.isDead;
+          p.mesh.position.set(p.x, 0, p.z);
+          p.mesh.rotation.y = p.yaw;
+          updateExplorerLabel(p);
+        }
+      });
+    }
+
+    function updateLaserProjectiles(dt) {
+      for (let i = state.lasers.length - 1; i >= 0; i--) {
+        const l = state.lasers[i];
+        const sx = l.vx * dt;
+        const sz = l.vz * dt;
+        l.x += sx;
+        l.z += sz;
+        l.traveled += Math.hypot(sx, sz);
+        l.mesh.position.set(l.x, 1.25, l.z);
+
+        let destroy = l.traveled >= l.maxRange;
+
+        // 撞到石磚牆壁
+        if (!destroy) {
+          const c = worldToCell(l.x, l.z);
+          if (isWallCell(c.gx, c.gz)) {
+            destroy = true;
+            spawnParticleBurst(l.x, 1.25, l.z, l.team === 'red' ? 0xf43f5e : 0x38bdf8, 5);
+          }
+        }
+
+        // 命中敵對玩家或 AI
+        if (!destroy) {
+          const allPlayers = Object.values(state.players);
+          for (let pi = 0; pi < allPlayers.length; pi++) {
+            const target = allPlayers[pi];
+            if (target.id === l.ownerId || target.team === l.team || target.isDead) continue;
+            if (Math.hypot(l.x - target.x, l.z - target.z) < 0.9) {
+              destroy = true;
+              handleLaserHit(l.ownerId, target);
+              break;
+            }
+          }
+        }
+
+        if (destroy) {
+          scene.remove(l.mesh);
+          state.lasers.splice(i, 1);
+        }
+      }
+    }
+
+    function handleLaserHit(attackerId, target) {
+      const attacker = state.players[attackerId];
+      const attackerName = attacker ? attacker.name : '敵方探險家';
+      const DMG = 35;
+
+      if (target.id === state.myId) {
+        applyDamageToSelf(DMG, attackerName);
+        return;
+      }
+
+      if (attackerId === state.myId) {
+        SoundFX.hitEnemy();
+        spawnParticleBurst(target.x, 1.2, target.z, 0xfacc15, 7);
+        if (!target.isBot) {
+          sendMqtt('hit', { targetId: target.id, attackerName });
+          return;
+        }
+      }
+
+      // 若打中 AI 機器人
+      if (target.isBot) {
+        target.hp = Math.max(0, target.hp - DMG);
+        if (target.hp <= 0) {
+          if (attacker) {
+            attacker.kills++;
+            attacker.score += 150;
+          }
+          if (attackerId === state.myId) {
+            state.myKills++;
+            state.myScore += 150;
+            updateStudentHUD();
+          }
+          handlePlayerEliminated(target, attackerName);
+        }
+      }
+    }
+
+    function updateGemsLogic(dt) {
+      const t = performance.now() * 0.004;
+      for (let i = state.gems.length - 1; i >= 0; i--) {
+        const g = state.gems[i];
+        g.mesh.rotation.y += dt * 2.5;
+        g.mesh.position.y = 0.85 + Math.sin(t + g.phase) * 0.16;
+
+        const playersArr = Object.values(state.players);
+        for (let pi = 0; pi < playersArr.length; pi++) {
+          const p = playersArr[pi];
+          if (p.isDead) continue;
+          if (!p.isBot && p.id !== state.myId) continue;
+
+          if (Math.hypot(p.x - g.x, p.z - g.z) < 1.25) {
+            p.gems++;
+            p.score += 80;
+            if (p.id === state.myId) {
+              state.myGems = p.gems;
+              state.myScore = p.score;
+              SoundFX.gemPickup();
+              updateStudentHUD();
+              showTicker(`💎 你拾取了知識寶石！（目前持有 ${state.myGems} 顆）`);
+              broadcastMyState();
+            }
+            sendMqtt('gem_take', { gemId: g.id });
+            scene.remove(g.mesh);
+            state.gems.splice(i, 1);
+            break;
+          }
+        }
+      }
+    }
+
+    function updateTeamTotalsUI() {
+      let redGems = 0;
+      let blueGems = 0;
+      Object.values(state.players).forEach(p => {
+        if (p.isDead) return;
+        if (p.team === 'red') redGems += p.gems;
+        else if (p.team === 'blue') blueGems += p.gems;
+      });
+      document.getElementById('hud-red-gems').textContent = `${redGems} 💎`;
+      document.getElementById('hud-blue-gems').textContent = `${blueGems} 💎`;
+      document.getElementById('teacher-player-count').textContent = `${Object.keys(state.players).length} 人在場`;
+    }
+
+    function concludeMatch() {
+      state.matchOver = true;
+      document.getElementById('quiz-modal').classList.add('hidden');
+      SoundFX.victory();
+
+      let redGems = 0;
+      let blueGems = 0;
+      Object.values(state.players).forEach(p => {
+        if (p.team === 'red') redGems += p.gems;
+        else if (p.team === 'blue') blueGems += p.gems;
+      });
+
+      document.getElementById('end-red-gems').textContent = `${redGems} 💎`;
+      document.getElementById('end-blue-gems').textContent = `${blueGems} 💎`;
+
+      const title = document.getElementById('end-title');
+      const emoji = document.getElementById('end-emoji');
+      if (redGems > blueGems) {
+        emoji.textContent = '🔴🏆';
+        title.textContent = '紅隊（烈焰紅軍）獲得勝利！';
+        title.className = 'text-2xl sm:text-4xl font-black text-rose-400 mb-1';
+      } else if (blueGems > redGems) {
+        emoji.textContent = '🔵🏆';
+        title.textContent = '藍隊（閃電藍軍）獲得勝利！';
+        title.className = 'text-2xl sm:text-4xl font-black text-sky-400 mb-1';
+      } else {
+        emoji.textContent = '🤝';
+        title.textContent = '紅藍平手！精彩大對決！';
+        title.className = 'text-2xl sm:text-4xl font-black text-amber-300 mb-1';
+      }
+
+      const list = Object.values(state.players);
+      const mvp = [...list].sort((a, b) => b.score - a.score)[0];
+      const quizKing = [...list].sort((a, b) => b.correctCount - a.correctCount)[0];
+      const gemKing = [...list].sort((a, b) => b.gems - a.gems)[0];
+
+      document.getElementById('end-awards-grid').innerHTML = `
+        <div class="bg-amber-950/80 border border-amber-400/60 rounded-2xl p-2">
+          <div class="text-amber-300 font-black">👑 全場 MVP</div>
+          <div class="font-bold text-white truncate mt-0.5">${mvp ? mvp.name : '-'}</div>
+          <div class="text-[10px] text-amber-200">${mvp ? mvp.score + ' 分' : ''}</div>
+        </div>
+        <div class="bg-emerald-950/80 border border-emerald-400/60 rounded-2xl p-2">
+          <div class="text-emerald-300 font-black">📚 第11課答題王</div>
+          <div class="font-bold text-white truncate mt-0.5">${quizKing ? quizKing.name : '-'}</div>
+          <div class="text-[10px] text-emerald-200">${quizKing ? '答對 ' + quizKing.correctCount + ' 題' : ''}</div>
+        </div>
+        <div class="bg-purple-950/80 border border-purple-400/60 rounded-2xl p-2">
+          <div class="text-purple-300 font-black">💎 迷宮搶寶王</div>
+          <div class="font-bold text-white truncate mt-0.5">${gemKing ? gemKing.name : '-'}</div>
+          <div class="text-[10px] text-purple-200">${gemKing ? gemKing.gems + ' 顆寶石' : ''}</div>
+        </div>
+      `;
+
+      const sorted = [...list].sort((a, b) => (b.gems * 100 + b.score) - (a.gems * 100 + a.score));
+      document.getElementById('end-leaderboard').innerHTML = sorted.map((p, idx) => `
+        <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700">
+          <div class="flex items-center gap-1.5 font-black truncate">
+            <span class="text-amber-400">#${idx + 1}</span>
+            <span>${p.team === 'red' ? '🔴' : '🔵'}</span>
+            <span class="text-white truncate">${p.name}</span>
+          </div>
+          <div class="font-black text-slate-300 shrink-0">💎${p.gems} • 📚${p.correctCount}題 • ⭐${p.score}</div>
+        </div>
+      `).join('');
+
+      document.getElementById('gameover-modal').classList.remove('hidden');
+    }
+
+    function restartNextMatch() {
+      document.getElementById('gameover-modal').classList.add('hidden');
+      startGame();
+    }
+
+    function updateTorchLights(now) {
+      const t = now * 0.008;
+      state.torches.forEach(tc => {
+        const flicker = 0.88 + Math.sin(t + tc.phase) * 0.16;
+        tc.flame.scale.setScalar(flicker);
+        if (tc.light) tc.light.intensity = 1.05 * flicker;
+      });
+    }
+
+    function updateParticles(dt) {
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const pt = state.particles[i];
+        pt.life -= dt;
+        pt.vy -= 12 * dt;
+        pt.mesh.position.x += pt.vx * dt;
+        pt.mesh.position.y = Math.max(0.05, pt.mesh.position.y + pt.vy * dt);
+        pt.mesh.position.z += pt.vz * dt;
+        pt.mesh.scale.setScalar(Math.max(0.01, pt.life * 1.5));
+        if (pt.life <= 0) {
+          scene.remove(pt.mesh);
+          state.particles.splice(i, 1);
+        }
+      }
+    }
+
+    function updateCameraAndGun(dt) {
+      if (!camera) return;
+      if (state.selectedTeam === 'teacher') {
+        const r = 34 * state.spectatorZoom;
+        const h = 44 * state.spectatorZoom;
+        camera.position.set(Math.sin(state.spectatorYaw) * r, h, Math.cos(state.spectatorYaw) * r);
+        camera.lookAt(0, 0, 0);
+      } else {
+        const bobY = Math.sin(state.walkBobPhase) * 0.055;
+        camera.position.set(state.myX, 1.58 + bobY, state.myZ);
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = state.myYaw;
+        camera.rotation.x = 0;
+
+        if (firstPersonGunGroup) {
+          if (state.gunRecoil > 0) {
+            state.gunRecoil = Math.max(0, state.gunRecoil - dt * 6);
+          }
+          if (state.gunFlashTimer > 0) {
+            state.gunFlashTimer = Math.max(0, state.gunFlashTimer - dt);
+            if (state.gunFlashTimer <= 0 && gunMuzzleFlashMesh) {
+              gunMuzzleFlashMesh.visible = false;
+            }
+          }
+          const swayX = Math.cos(state.walkBobPhase * 0.5) * 0.018;
+          const swayY = Math.abs(Math.sin(state.walkBobPhase * 0.5)) * 0.018;
+          firstPersonGunGroup.position.set(
+            0.32 + swayX,
+            -0.28 - swayY + state.gunRecoil * 0.04,
+            -0.45 + state.gunRecoil * 0.14
+          );
+          firstPersonGunGroup.rotation.x = state.gunRecoil * 0.28;
+        }
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 模組 P：右上角 Canvas 2D 即時迷宮雷達小地圖
+     * =========================================================================
+     */
+    function renderRadarMinimap() {
+      const cvs = document.getElementById('radarCanvas');
+      if (!cvs) return;
+      const ctx = cvs.getContext('2d');
+      const size = cvs.width;
+      const cellPx = size / MAZE_SIZE;
+
+      ctx.clearRect(0, 0, size, size);
+
+      // 1. 繪製迷宮牆壁與通道
+      for (let gz = 0; gz < MAZE_SIZE; gz++) {
+        for (let gx = 0; gx < MAZE_SIZE; gx++) {
+          ctx.fillStyle = state.mazeGrid[gz][gx] === 1 ? '#334155' : '#0f172a';
+          ctx.fillRect(gx * cellPx, gz * cellPx, cellPx + 0.5, cellPx + 0.5);
+        }
+      }
+
+      // 2. 繪製中央「知識寶石神殿」菱形標記
+      const centerPx = (7 + 0.5) * cellPx;
+      ctx.fillStyle = '#d946ef';
+      ctx.beginPath();
+      ctx.moveTo(centerPx, centerPx - 6);
+      ctx.lineTo(centerPx + 6, centerPx);
+      ctx.lineTo(centerPx, centerPx + 6);
+      ctx.lineTo(centerPx - 6, centerPx);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3. 繪製地板掉落寶石
+      state.gems.forEach(g => {
+        const gx = (g.x / CELL_SIZE + MAZE_SIZE / 2) * cellPx;
+        const gz = (g.z / CELL_SIZE + MAZE_SIZE / 2) * cellPx;
+        ctx.fillStyle = '#f0abfc';
+        ctx.beginPath();
+        ctx.arc(gx, gz, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 4. 繪製其他玩家與 AI 機器人光點
+      Object.values(state.players).forEach(p => {
+        if (p.id === state.myId || p.isDead) return;
+        const px = (p.x / CELL_SIZE + MAZE_SIZE / 2) * cellPx;
+        const pz = (p.z / CELL_SIZE + MAZE_SIZE / 2) * cellPx;
+        ctx.fillStyle = p.team === 'red' ? '#fb7185' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(px, pz, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // 5. 繪製玩家自己位置與視角扇形
+      if (state.selectedTeam !== 'teacher' && !state.isDead) {
+        const mx = (state.myX / CELL_SIZE + MAZE_SIZE / 2) * cellPx;
+        const mz = (state.myZ / CELL_SIZE + MAZE_SIZE / 2) * cellPx;
+
+        // 視角扇形
+        const lookAngle = -state.myYaw - Math.PI / 2;
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.beginPath();
+        ctx.moveTo(mx, mz);
+        ctx.arc(mx, mz, 16, lookAngle - 0.5, lookAngle + 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // 自己箭頭點
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(mx, mz, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function updateStudentHUD() {
+      const avCfg = AVATAR_STYLES.find(a => a.id === state.selectedAvatar) || AVATAR_STYLES[0];
+      const teamBadge = document.getElementById('hud-my-team');
+      if (state.selectedTeam === 'red') {
+        teamBadge.textContent = '🔴 紅隊';
+        teamBadge.className = 'text-[11px] font-black px-2 py-0.5 rounded bg-rose-600 text-white';
+      } else {
+        teamBadge.textContent = '🔵 藍隊';
+        teamBadge.className = 'text-[11px] font-black px-2 py-0.5 rounded bg-sky-600 text-white';
+      }
+
+      document.getElementById('hud-my-name').textContent = state.playerName;
+      document.getElementById('hud-my-avatar').textContent = `${avCfg.icon} ${avCfg.name}`;
+      document.getElementById('hud-my-gems').textContent = `💎 ${state.myGems} 顆`;
+      document.getElementById('hud-my-hp-text').textContent = `HP ${state.myHp}/100`;
+      document.getElementById('hud-my-hp-bar').style.width = `${Math.max(0, state.myHp)}%`;
+
+      const ammoText = document.getElementById('hud-my-ammo-text');
+      const reloadBtn = document.getElementById('btn-reload-quiz');
+      const fireSub = document.getElementById('btn-fire-sub');
+
+      if (state.ammo > 0) {
+        ammoText.textContent = '🔫 彈倉 1/1';
+        ammoText.className = 'text-amber-300';
+        reloadBtn.classList.add('hidden');
+        fireSub.textContent = '1/1 已上膛';
+      } else {
+        ammoText.textContent = '⏳ 彈倉 0/1';
+        ammoText.className = 'text-rose-400';
+        reloadBtn.classList.remove('hidden');
+        fireSub.textContent = '需答題上膛';
+      }
+    }
+
+    function showTicker(msg) {
+      document.getElementById('hud-ticker').textContent = msg;
+    }
+
+    window.addEventListener('DOMContentLoaded', initLobbyUI);
+  </script>
+</body>
+</html>
