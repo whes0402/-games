@@ -1,4 +1,5 @@
 ## 🎮 班級互動遊戲啟動器（點擊直接開啟網頁）
+* 🔫 **[3D 迷宮第一人稱槍戰：紅藍寶石爭奪戰（國小國語第11課） 3d_11.html](https://whes0402.github.io/-games/3d_11.html)**
 * 🏰 **[寶可夢（健康第一單元）](https://whes0402.github.io/-games/code_artifact%20(1).html)**
 * 🏰 **[3D 地下城迷宮競速尋寶 3d_25.html](https://whes0402.github.io/-games/3d_25.html)**
 * 🔴 **[寶可夢收服與 3v3 寶貝球對戰版 3v3.html](https://whes0402.github.io/-games/3v3.html)**
