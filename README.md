@@ -1,4 +1,5 @@
 ## 🎮 班級互動遊戲啟動器（點擊直接開啟網頁）
+* ⚔️ **[國語王：卡牌對戰（國小國語第12課） v3_2d_12.html](https://whes0402.github.io/-games/v3_2d_12.html)**
 * 🔫 **[3D 迷宮第一人稱槍戰：紅藍寶石爭奪戰（國小國語第11課） 3dgum.html](https://whes0402.github.io/-games/3dgum.html)**
 * 🔫 **[3D 迷宮第一人稱槍戰：紅藍寶石爭奪戰（3發子彈版） 3d_3.html](https://whes0402.github.io/-games/3d_3.html)**
 * 🔫 **[3D 迷宮第一人稱槍戰：紅藍寶石爭奪戰（國小國語第11課） 3d_11.html](https://whes0402.github.io/-games/3d_11.html)**
