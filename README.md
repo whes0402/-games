@@ -1,5 +1,5 @@
 ## 🎮 班級互動遊戲啟動器（點擊直接開啟網頁）
-- [⚔️ 健康王：卡牌對戰（國小健體第一單元） v3_2d (1).html](https://你的帳號.github.io/你的倉庫名稱/v3_2d%20(1).html)
+- [⚔️ 健康王：卡牌對戰（國小健體第一單元） v3_2d (1).html](https://whes0402.github.io/-games/v3_2d%20(1).html)
 * ⚔️ **[國語王：卡牌對戰（V3 2D QR Code 版） v3_2da.html](https://whes0402.github.io/-games/v3_2da.html)**
 * ⚔️ **[國語王：卡牌對戰（國小國語第12課） v3_2d_12.html](https://whes0402.github.io/-games/v3_2d_12.html)**
 * 🔫 **[3D 迷宮第一人稱槍戰：紅藍寶石爭奪戰（國小國語第11課） 3dgum.html](https://whes0402.github.io/-games/3dgum.html)**
