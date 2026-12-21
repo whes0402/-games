@@ -1,0 +1,1956 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>健康王：卡牌對戰（V3 2D 怪獸實體化戰場版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Noto Sans TC', sans-serif;
+      background: radial-gradient(circle at 50% 35%, #231942 0%, #0f1021 55%, #07070f 100%);
+      color: #fef3c7;
+      overflow-x: hidden;
+    }
+
+    /* 黑金奇幻邊框與光暈 */
+    .gold-panel {
+      background: linear-gradient(145deg, rgba(24, 20, 42, 0.94), rgba(11, 10, 22, 0.96));
+      border: 2px solid #d4af37;
+      box-shadow: 0 0 18px rgba(212, 175, 55, 0.22), inset 0 0 14px rgba(212, 175, 55, 0.08);
+    }
+
+    /* 戰場怪獸格子 */
+    .field-slot {
+      position: relative;
+      border: 1.5px dashed rgba(212, 175, 55, 0.36);
+      background: radial-gradient(circle at 50% 82%, rgba(212, 175, 55, 0.14) 0%, rgba(15, 23, 42, 0.38) 65%, transparent 100%);
+      transition: all 0.2s ease;
+      overflow: visible;
+    }
+    .field-slot.active-glow {
+      border-color: transparent;
+      background: transparent;
+    }
+    .field-slot.target-lock .summon-pad {
+      box-shadow: 0 0 22px rgba(244, 63, 94, 0.85), inset 0 0 12px rgba(244, 63, 94, 0.55);
+      border-color: #f43f5e;
+    }
+
+    /* 2D 怪獸腳下屬性發光圓環法陣 */
+    .summon-pad {
+      position: absolute;
+      bottom: 6px;
+      left: 50%;
+      transform: translateX(-50%) rotateX(68deg);
+      width: 78%;
+      height: 36px;
+      border-radius: 9999px;
+      border: 2px solid rgba(250, 204, 21, 0.75);
+      background: radial-gradient(circle, rgba(250, 204, 21, 0.28) 0%, rgba(0, 0, 0, 0.65) 75%);
+      box-shadow: 0 0 16px rgba(250, 204, 21, 0.55);
+      pointer-events: none;
+    }
+
+    /* 2D 怪獸實體容器與待機呼吸動畫 */
+    @keyframes monsterIdle {
+      0%, 100% { transform: translateY(0px) scale(1, 1); }
+      50% { transform: translateY(-5px) scale(1.02, 0.98); }
+    }
+    @keyframes monsterFloat {
+      0%, 100% { transform: translateY(-3px) rotate(-1.5deg); }
+      50% { transform: translateY(-10px) rotate(1.5deg); }
+    }
+    @keyframes slimeBounce {
+      0%, 100% { transform: translateY(0px) scale(1.05, 0.94); }
+      45% { transform: translateY(-9px) scale(0.95, 1.07); }
+    }
+    .monster-sprite {
+      position: relative;
+      z-index: 10;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 8px;
+      cursor: pointer;
+      transition: transform 0.16s ease;
+    }
+    .monster-sprite:hover .monster-svg-wrap {
+      filter: drop-shadow(0 0 14px rgba(253, 224, 71, 0.9));
+      transform: scale(1.08);
+    }
+    .monster-svg-wrap {
+      width: 68px;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 8px 8px rgba(0, 0, 0, 0.75));
+      transition: filter 0.18s ease, transform 0.18s ease;
+    }
+    @media (min-width: 768px) {
+      .monster-svg-wrap { width: 82px; height: 82px; }
+    }
+    .anim-idle { animation: monsterIdle 2.4s ease-in-out infinite; }
+    .anim-float { animation: monsterFloat 2.8s ease-in-out infinite; }
+    .anim-bounce { animation: slimeBounce 1.5s ease-in-out infinite; }
+
+    /* 攻擊衝刺 (Lunge) 與受擊後退動畫 */
+    @keyframes lungeUp {
+      0% { transform: translateY(0) scale(1); }
+      35% { transform: translateY(-28px) scale(1.16); filter: brightness(1.35); }
+      60% { transform: translateY(-18px) scale(1.1); }
+      100% { transform: translateY(0) scale(1); }
+    }
+    @keyframes lungeDown {
+      0% { transform: translateY(0) scale(1); }
+      35% { transform: translateY(28px) scale(1.16); filter: brightness(1.35); }
+      60% { transform: translateY(18px) scale(1.1); }
+      100% { transform: translateY(0) scale(1); }
+    }
+    .lunge-up { animation: lungeUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) !important; z-index: 35 !important; }
+    .lunge-down { animation: lungeDown 0.42s cubic-bezier(0.22, 1, 0.36, 1) !important; z-index: 35 !important; }
+
+    @keyframes hitKnockback {
+      0%, 100% { transform: translateX(0) translateY(0); filter: brightness(1); }
+      20% { transform: translateX(-6px) translateY(-6px) scale(0.92); filter: brightness(2.8) drop-shadow(0 0 18px #ff2a5f); }
+      50% { transform: translateX(6px) translateY(-3px); filter: brightness(1.8) saturate(2); }
+    }
+    .hit-knockback { animation: hitKnockback 0.36s ease !important; }
+
+    /* 卡牌樣式 */
+    .duel-card {
+      position: relative;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+      cursor: pointer;
+    }
+    .duel-card:hover {
+      transform: translateY(-6px) scale(1.03);
+      z-index: 20;
+    }
+    .card-monster {
+      background: linear-gradient(160deg, #5c3a1e 0%, #2d1b0e 60%, #1a0f08 100%);
+      border: 2px solid #eab308;
+      box-shadow: 0 0 12px rgba(234, 179, 8, 0.35);
+    }
+    .card-spell {
+      background: linear-gradient(160deg, #0f5132 0%, #062c1c 65%, #041910 100%);
+      border: 2px solid #10b981;
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.35);
+    }
+    .card-trap {
+      background: linear-gradient(160deg, #581c87 0%, #2e1065 65%, #170833 100%);
+      border: 2px solid #c084fc;
+      box-shadow: 0 0 12px rgba(192, 132, 252, 0.35);
+    }
+    .card-back {
+      background: repeating-linear-gradient(45deg, #27150a, #27150a 6px, #3b200f 6px, #3b200f 12px);
+      border: 2px solid #d4af37;
+      box-shadow: 0 0 10px rgba(212, 175, 55, 0.25);
+    }
+
+    /* 金色召喚法陣 */
+    @keyframes summonCircleAnim {
+      0% { transform: translate(-50%, -50%) scale(0.2) rotate(0deg); opacity: 0; }
+      25% { opacity: 1; }
+      75% { transform: translate(-50%, -50%) scale(1.25) rotate(160deg); opacity: 0.9; }
+      100% { transform: translate(-50%, -50%) scale(1.5) rotate(220deg); opacity: 0; }
+    }
+    .summon-circle-fx {
+      position: fixed;
+      width: 150px;
+      height: 150px;
+      pointer-events: none;
+      z-index: 80;
+      animation: summonCircleAnim 0.85s ease-out forwards;
+    }
+
+    /* 受擊閃白/紅 */
+    @keyframes hitFlash {
+      0%, 100% { filter: brightness(1); }
+      25% { filter: brightness(2.6) drop-shadow(0 0 14px #ff2a5f); }
+      55% { filter: brightness(0.8) saturate(2); }
+    }
+    .hit-flash { animation: hitFlash 0.35s ease; }
+
+    /* 怪獸粉碎消失 */
+    @keyframes shatterAnim {
+      0% { transform: scale(1) rotate(0deg); opacity: 1; filter: brightness(2); }
+      30% { transform: scale(1.15) rotate(-6deg); opacity: 0.9; filter: contrast(2) brightness(1.8); }
+      100% { transform: scale(0.1) rotate(28deg); opacity: 0; filter: blur(6px); }
+    }
+    .shatter-fx { animation: shatterAnim 0.55s ease-in forwards !important; }
+
+    /* 螢幕震動 */
+    @keyframes shakeScreen {
+      0%, 100% { transform: translateX(0); }
+      18% { transform: translateX(-9px) translateY(3px); }
+      36% { transform: translateX(9px) translateY(-3px); }
+      54% { transform: translateX(-6px) translateY(2px); }
+      72% { transform: translateX(6px) translateY(-2px); }
+    }
+    .screen-shake { animation: shakeScreen 0.36s ease-in-out; }
+
+    /* 飄浮傷害字 */
+    @keyframes floatDamage {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.85); }
+      25% { opacity: 1; transform: translate(-50%, -26px) scale(1.3); }
+      100% { opacity: 0; transform: translate(-50%, -72px) scale(0.95); }
+    }
+    .damage-pop {
+      position: fixed;
+      z-index: 95;
+      font-weight: 900;
+      pointer-events: none;
+      white-space: nowrap;
+      text-shadow: 0 3px 12px rgba(0, 0, 0, 0.95), 0 0 8px rgba(0,0,0,0.8);
+      animation: floatDamage 1.15s ease-out forwards;
+    }
+
+    /* 飛行能量光束 */
+    @keyframes beamShoot {
+      0% { opacity: 0; transform: scaleX(0.15); }
+      20% { opacity: 1; transform: scaleX(1); }
+      80% { opacity: 1; transform: scaleX(1); }
+      100% { opacity: 0; transform: scaleX(1.05); }
+    }
+    .beam-fx {
+      position: fixed;
+      z-index: 85;
+      pointer-events: none;
+      transform-origin: left center;
+      animation: beamShoot 0.42s ease-out forwards;
+    }
+
+    /* 斬擊火花 */
+    @keyframes slashSpin {
+      0% { transform: translate(-50%, -50%) scale(0.3) rotate(-35deg); opacity: 1; }
+      50% { transform: translate(-50%, -50%) scale(1.25) rotate(12deg); opacity: 1; }
+      100% { transform: translate(-50%, -50%) scale(1.5) rotate(35deg); opacity: 0; }
+    }
+    .slash-fx {
+      position: fixed;
+      width: 120px;
+      height: 120px;
+      pointer-events: none;
+      z-index: 88;
+      animation: slashSpin 0.4s ease-out forwards;
+    }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.45); border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 特效覆蓋層（召喚陣、光束、斬擊） -->
+  <div id="fx-layer" class="fixed inset-0 pointer-events-none z-50 overflow-hidden"></div>
+
+  <!-- 右上角音效與連線狀態列 -->
+  <div class="fixed top-2 right-2 z-40 flex items-center gap-2">
+    <span id="global-conn-badge" class="text-[11px] font-black px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-500/40 text-amber-200">
+      🟡 尚未連線
+    </span>
+    <button id="btn-mute" onclick="toggleMute()" class="px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-400/60 text-amber-300 text-xs font-black hover:bg-slate-800 transition">
+      🔊 音效開
+    </button>
+  </div>
+
+  <!-- =====================================================================
+       1. 登入大廳（學生決鬥者 / 老師大螢幕監控）
+       ===================================================================== -->
+  <div id="lobby-screen" class="min-h-screen flex items-center justify-center p-3 md:p-6">
+    <div class="gold-panel rounded-3xl p-5 md:p-8 max-w-2xl w-full relative overflow-hidden">
+      <div class="text-center mb-5">
+        <div class="inline-block px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black tracking-widest mb-2">
+          國小健體第一單元・36 題完整題庫・V3 2D 怪獸實體化戰場版
+        </div>
+        <h1 class="text-3xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-200 via-yellow-400 to-amber-600 drop-shadow">
+          ⚔️ 健康王：卡牌對戰 V3
+        </h1>
+        <p class="text-xs md:text-sm text-amber-100/80 mt-2">
+          2D 精緻向量怪獸實體召喚・衝刺光束斬擊・獨立 HP 血條・溢傷才扣 LP！
+        </p>
+      </div>
+
+      <!-- 頁籤切換 -->
+      <div class="grid grid-cols-2 gap-2 bg-slate-950/80 p-1.5 rounded-2xl border border-amber-500/30 mb-5">
+        <button id="tab-student" onclick="switchLobbyTab('student')" class="py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow">
+          🎮 學生決鬥者進場
+        </button>
+        <button id="tab-teacher" onclick="switchLobbyTab('teacher')" class="py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition">
+          🖥️ 老師大螢幕監控
+        </button>
+      </div>
+
+      <!-- 班級房號（共用） -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+        <div>
+          <label class="block text-xs font-bold text-amber-300 mb-1">班級房號（預設 403）</label>
+          <input id="input-room" type="text" maxlength="8" value="403"
+                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border-2 border-amber-500/50 focus:border-yellow-300 text-amber-100 text-lg font-black text-center tracking-widest outline-none" />
+        </div>
+        <div id="student-name-group">
+          <label class="block text-xs font-bold text-amber-300 mb-1">決鬥者姓名／座號</label>
+          <input id="input-name" type="text" maxlength="10" placeholder="例如：05 小勇者"
+                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border-2 border-amber-500/50 focus:border-yellow-300 text-amber-100 text-base font-bold text-center outline-none" />
+        </div>
+      </div>
+
+      <!-- QR Code 掃碼卡片（點擊可放大投影） -->
+      <div class="bg-slate-950/70 border border-amber-500/40 rounded-2xl p-3.5 mb-4 flex flex-col sm:flex-row items-center justify-center gap-4">
+        <div id="lobby-qrcode" onclick="openQrZoomModal()" class="cursor-pointer bg-white p-2 rounded-xl inline-block shadow-lg hover:scale-105 transition"></div>
+        <div class="text-center sm:text-left space-y-1.5">
+          <div class="text-sm font-black text-amber-300">📱 學生平板掃碼加入</div>
+          <p class="text-xs text-amber-100/80">掃描後自動帶入目前房號，點擊 QR Code 可全螢幕放大投影。</p>
+          <button type="button" onclick="openQrZoomModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/70 text-amber-200 text-xs font-black transition active:scale-95">
+            🔍 放大 QR Code 投影
+          </button>
+        </div>
+      </div>
+
+      <!-- 學生進場區 -->
+      <div id="panel-student" class="space-y-3">
+        <div class="bg-slate-950/60 border border-amber-500/30 rounded-2xl p-3 text-xs text-amber-100/90 leading-relaxed">
+          <div class="font-black text-amber-300 mb-1">🔥 V2 戰場與怪獸 HP 規則：</div>
+          <ul class="list-disc list-inside space-y-0.5">
+            <li>每隻怪獸都有獨立的 <span class="text-yellow-300 font-black">ATK</span> 與 <span class="text-emerald-300 font-black">HP 血條</span>（例如文字神龍 ATK 1800 / HP 2200）。</li>
+            <li><span class="text-rose-300 font-black">先打怪獸、溢傷才扣 LP</span>：對手場上有怪獸時必須先攻擊怪獸，打爆粉碎後<span class="text-amber-300 font-black">溢出傷害</span>才會扣對方 LP；空場時直接攻擊 LP！</li>
+            <li><span class="text-emerald-300 font-black">3秒內答對</span>：⚡神速暴擊 <span class="text-yellow-300 font-black">+500 ATK</span>！<span class="text-sky-300 font-black">3~6秒</span>：🔥疾風 <span class="text-yellow-300 font-black">+300 ATK</span>！</li>
+            <li>答錯該動作取消並自扣 <span class="text-rose-400 font-black">200 LP</span>，顯示正確答案後繼續搶答。</li>
+          </ul>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <button onclick="startOnlineMatchmaking()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950 font-black text-base shadow-lg active:scale-95 transition">
+            ⚔️ 連線尋找同學 1v1 決鬥
+          </button>
+          <button onclick="startAiMatch()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:brightness-110 text-white font-black text-base border border-purple-300/60 shadow-lg active:scale-95 transition">
+            🤖 挑戰 AI 電腦（單機練習）
+          </button>
+        </div>
+      </div>
+
+      <!-- 老師進場區 -->
+      <div id="panel-teacher" class="hidden space-y-3">
+        <div class="bg-slate-950/60 border border-sky-500/30 rounded-2xl p-3 text-xs text-sky-100/90 leading-relaxed">
+          <div class="font-black text-sky-300 mb-1">🖥️ 老師大螢幕監控模式：</div>
+          <p>進入後可即時監看班級房號內的所有線上決鬥者、進行中的 1v1 對戰雙方 LP 與答題數，以及全班勝場排行榜與正確率。</p>
+        </div>
+        <button onclick="startTeacherMonitor()" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white font-black text-base shadow-lg active:scale-95 transition">
+          🖥️ 啟動老師大螢幕監控
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       2. 配對等待畫面（1v1 連線中）
+       ===================================================================== -->
+  <div id="matchmaking-screen" class="hidden fixed inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <div class="gold-panel rounded-3xl p-6 max-w-md w-full text-center space-y-4">
+      <div class="text-4xl animate-bounce">⚔️</div>
+      <h2 class="text-2xl font-black text-amber-300">正在尋找對手決鬥...</h2>
+      <p id="matchmaking-status" class="text-sm text-amber-100/80">房號 403・等待同學加入中</p>
+      <div class="flex items-center justify-center gap-2 text-xs">
+        <span id="mm-conn-dot" class="px-3 py-1 rounded-full bg-slate-900 border border-amber-500/40 text-amber-200 font-bold">🟡 連線中...</span>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2 pt-2">
+        <button onclick="switchToAiFromMatchmaking()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-black text-sm hover:brightness-110">
+          🤖 改與 AI 電腦對戰
+        </button>
+        <button onclick="returnToLobby()" class="py-2.5 px-4 rounded-xl bg-slate-800 border border-slate-600 text-slate-200 font-bold text-sm hover:bg-slate-700">
+          返回大廳
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       3. 卡牌決鬥戰場（上方對手 / 中央戰報 / 下方自己）
+       ===================================================================== -->
+  <div id="duel-screen" class="hidden min-h-screen flex flex-col justify-between p-2 md:p-3 max-w-6xl w-full mx-auto">
+
+    <!-- 上方：對手區域 -->
+    <div id="opp-zone-panel" class="gold-panel rounded-2xl p-2.5 md:p-3 space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-0.5 rounded-lg bg-rose-900/80 border border-rose-400/60 text-rose-200 text-xs font-black">對手</span>
+          <span id="opp-name" class="font-black text-base md:text-lg text-white">暗影電腦 AI</span>
+          <span id="opp-hand-count" class="text-xs px-2 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-200">🃏 手牌 4</span>
+          <span id="opp-correct-count" class="text-xs px-2 py-0.5 rounded bg-slate-900 border border-emerald-500/40 text-emerald-300">✅ 答對 0</span>
+        </div>
+        <div class="flex items-center gap-2 w-full sm:w-64">
+          <span class="text-xs font-black text-amber-300">LP</span>
+          <div class="flex-1 h-4 bg-slate-950 rounded-full overflow-hidden border border-amber-500/50">
+            <div id="opp-lp-bar" class="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-300" style="width:100%;"></div>
+          </div>
+          <span id="opp-lp-text" class="text-sm font-black text-rose-300 w-16 text-right">4000</span>
+        </div>
+      </div>
+
+      <!-- 對手怪獸區 3 格 & 魔法/陷阱區 2 格 -->
+      <div class="grid grid-cols-5 gap-1.5 md:gap-2.5">
+        <div id="opp-m-0" onclick="onClickOppMonsterSlot(0)" class="field-slot rounded-xl h-24 md:h-28 flex items-center justify-center p-1 text-[10px] text-amber-200/40 cursor-pointer">怪獸 1</div>
+        <div id="opp-m-1" onclick="onClickOppMonsterSlot(1)" class="field-slot rounded-xl h-24 md:h-28 flex items-center justify-center p-1 text-[10px] text-amber-200/40 cursor-pointer">怪獸 2</div>
+        <div id="opp-m-2" onclick="onClickOppMonsterSlot(2)" class="field-slot rounded-xl h-24 md:h-28 flex items-center justify-center p-1 text-[10px] text-amber-200/40 cursor-pointer">怪獸 3</div>
+        <div id="opp-s-0" class="field-slot rounded-xl h-24 md:h-28 flex items-center justify-center p-1 text-[10px] text-purple-200/40">魔/陷 1</div>
+        <div id="opp-s-1" class="field-slot rounded-xl h-24 md:h-28 flex items-center justify-center p-1 text-[10px] text-purple-200/40">魔/陷 2</div>
+      </div>
+    </div>
+
+    <!-- 中央：戰鬥跑馬燈 + 搶答抽卡按鈕 -->
+    <div class="my-2 flex flex-col sm:flex-row items-center justify-between gap-2 px-1">
+      <div class="flex-1 w-full bg-slate-950/85 border border-amber-500/50 rounded-2xl px-4 py-2 text-center shadow-lg">
+        <div id="battle-log" class="text-xs md:text-sm font-black text-amber-300 truncate">
+          ⚔️ 決鬥開始！召喚怪獸鎮守戰場，粉碎對手怪獸溢出傷害才能扣對方 LP！
+        </div>
+      </div>
+      <div class="flex items-center gap-2 w-full sm:w-auto justify-center">
+        <button onclick="actionQuickDrawQuiz()" class="flex-1 sm:flex-none px-4 py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 text-slate-950 font-black text-xs md:text-sm shadow-[0_0_16px_rgba(251,191,36,0.5)] hover:brightness-110 active:scale-95 transition">
+          ⚡ 搶答抽卡／蓄力
+        </button>
+        <button onclick="returnToLobby()" class="px-3 py-2.5 rounded-2xl bg-slate-900 border border-slate-600 text-slate-200 text-xs font-bold hover:bg-slate-800">
+          離開
+        </button>
+      </div>
+    </div>
+
+    <!-- 下方：自己區域 -->
+    <div id="me-zone-panel" class="gold-panel rounded-2xl p-2.5 md:p-3 space-y-2">
+      <!-- 自己怪獸區 3 格 & 魔法/陷阱區 2 格 -->
+      <div class="grid grid-cols-5 gap-1.5 md:gap-2.5 pt-2">
+        <div id="me-m-0" onclick="onClickMyMonsterSlot(0)" class="field-slot rounded-xl h-28 md:h-32 flex items-center justify-center p-1 text-[10px] text-amber-200/40 cursor-pointer">怪獸 1</div>
+        <div id="me-m-1" onclick="onClickMyMonsterSlot(1)" class="field-slot rounded-xl h-28 md:h-32 flex items-center justify-center p-1 text-[10px] text-amber-200/40 cursor-pointer">怪獸 2</div>
+        <div id="me-m-2" onclick="onClickMyMonsterSlot(2)" class="field-slot rounded-xl h-28 md:h-32 flex items-center justify-center p-1 text-[10px] text-amber-200/40 cursor-pointer">怪獸 3</div>
+        <div id="me-s-0" class="field-slot rounded-xl h-28 md:h-32 flex items-center justify-center p-1 text-[10px] text-purple-200/40">魔/陷 1</div>
+        <div id="me-s-1" class="field-slot rounded-xl h-28 md:h-32 flex items-center justify-center p-1 text-[10px] text-purple-200/40">魔/陷 2</div>
+      </div>
+
+      <!-- 自己資訊條 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-amber-500/20">
+        <div class="flex items-center gap-2">
+          <span class="px-2.5 py-0.5 rounded-lg bg-emerald-900/80 border border-emerald-400/60 text-emerald-200 text-xs font-black">我方</span>
+          <span id="me-name" class="font-black text-base md:text-lg text-amber-200">決鬥者</span>
+          <span id="me-deck-count" class="text-xs px-2 py-0.5 rounded bg-slate-900 border border-amber-500/40 text-amber-200">📚 牌組 24</span>
+          <span id="me-atk-buff" class="hidden text-xs px-2 py-0.5 rounded bg-yellow-500/20 border border-yellow-400 text-yellow-300 font-black">⚡ 蓄力 +0</span>
+        </div>
+        <div class="flex items-center gap-2 w-full sm:w-64">
+          <span class="text-xs font-black text-amber-300">LP</span>
+          <div class="flex-1 h-4 bg-slate-950 rounded-full overflow-hidden border border-amber-500/50">
+            <div id="me-lp-bar" class="h-full bg-gradient-to-r from-emerald-500 via-lime-400 to-yellow-300 transition-all duration-300" style="width:100%;"></div>
+          </div>
+          <span id="me-lp-text" class="text-sm font-black text-emerald-300 w-16 text-right">4000</span>
+        </div>
+      </div>
+
+      <!-- 手牌區 -->
+      <div id="me-hand" class="flex gap-2 overflow-x-auto pb-1 pt-2 justify-start sm:justify-center min-h-[132px] md:min-h-[150px]"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       4. 老師大螢幕監控儀表板
+       ===================================================================== -->
+  <div id="teacher-screen" class="hidden min-h-screen p-4 md:p-6 max-w-6xl mx-auto space-y-4">
+    <div class="gold-panel rounded-3xl p-4 md:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-black text-amber-400 tracking-widest">🖥️ 老師大螢幕監控中心</div>
+        <h2 class="text-2xl md:text-3xl font-black text-white">房號 <span id="t-room-code" class="text-amber-300">403</span>・健康王即時戰況</h2>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="t-conn-status" class="px-3 py-1 rounded-full bg-slate-900 border border-amber-400/50 text-amber-200 text-xs font-bold">🟡 連線中</span>
+        <button onclick="returnToLobby()" class="px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white text-xs font-black hover:bg-slate-700">返回大廳</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">線上決鬥者</div>
+        <div id="t-stat-online" class="text-3xl font-black text-amber-300 mt-1">0</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">進行中對戰</div>
+        <div id="t-stat-matches" class="text-3xl font-black text-emerald-400 mt-1">0</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">全班答題總數</div>
+        <div id="t-stat-answered" class="text-3xl font-black text-sky-300 mt-1">0</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">全班答對率</div>
+        <div id="t-stat-accuracy" class="text-3xl font-black text-yellow-300 mt-1">0%</div>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div class="lg:col-span-2 gold-panel rounded-2xl p-4">
+        <h3 class="text-lg font-black text-amber-300 mb-3">⚔️ 目前進行中的決鬥</h3>
+        <div id="t-matches-list" class="space-y-2.5 max-h-80 overflow-y-auto">
+          <div class="text-sm text-slate-400 text-center py-8">等待學生連線開戰中...</div>
+        </div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4">
+        <h3 class="text-lg font-black text-amber-300 mb-3">🏆 勝場排行榜</h3>
+        <div id="t-leaderboard" class="space-y-2 max-h-80 overflow-y-auto">
+          <div class="text-sm text-slate-400 text-center py-8">尚無戰績資料</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="gold-panel rounded-2xl p-4">
+      <h3 class="text-lg font-black text-amber-300 mb-3">🧑‍🎓 線上學生清單</h3>
+      <div id="t-students-list" class="flex flex-wrap gap-2">
+        <span class="text-xs text-slate-400">目前尚無學生在線</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       5. 答題彈窗（獨立隨機抽題 + 速度暴擊計時）
+       ===================================================================== -->
+  <div id="quiz-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3">
+    <div class="gold-panel rounded-3xl p-5 md:p-6 max-w-xl w-full space-y-4">
+      <div class="flex items-center justify-between">
+        <span id="quiz-action-label" class="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black">
+          ⚔️ 召喚怪獸必答題
+        </span>
+        <span id="quiz-timer" class="text-sm font-black text-emerald-300 px-3 py-1 rounded-full bg-slate-950 border border-emerald-500/40">
+          ⏱️ 0.0 秒
+        </span>
+      </div>
+      <div class="text-xs text-amber-200/80 font-bold">
+        ⚡ 3秒內答對 +500 暴擊 ｜ 🔥 3~6秒內答對 +300 加成 ｜ ❌ 答錯扣 200 LP
+      </div>
+      <h3 id="quiz-question" class="text-lg md:text-2xl font-black text-white leading-snug bg-slate-950/70 p-4 rounded-2xl border border-amber-500/30">
+        題目載入中...
+      </h3>
+      <div id="quiz-options" class="grid grid-cols-1 gap-2.5"></div>
+      <div id="quiz-feedback" class="hidden text-center text-sm font-black p-3 rounded-xl"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       6. 勝負結算畫面
+       ===================================================================== -->
+  <div id="result-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="gold-panel rounded-3xl p-6 max-w-md w-full text-center space-y-4">
+      <div id="res-icon" class="text-6xl">🎉</div>
+      <h2 id="res-title" class="text-3xl font-black text-amber-300">決鬥勝利！</h2>
+      <p id="res-subtitle" class="text-sm text-amber-100/80">你成功擊潰了對手！</p>
+      <div class="grid grid-cols-2 gap-2.5 text-sm">
+        <div class="bg-slate-950/80 border border-amber-500/30 rounded-xl p-3">
+          <div class="text-xs text-amber-200/70">答對題數</div>
+          <div id="res-correct" class="text-xl font-black text-emerald-300">0</div>
+        </div>
+        <div class="bg-slate-950/80 border border-amber-500/30 rounded-xl p-3">
+          <div class="text-xs text-amber-200/70">正確率</div>
+          <div id="res-acc" class="text-xl font-black text-sky-300">0%</div>
+        </div>
+        <div class="bg-slate-950/80 border border-amber-500/30 rounded-xl p-3">
+          <div class="text-xs text-amber-200/70">平均答題秒數</div>
+          <div id="res-avg-sec" class="text-xl font-black text-yellow-300">0.0 秒</div>
+        </div>
+        <div class="bg-slate-950/80 border border-amber-500/30 rounded-xl p-3">
+          <div class="text-xs text-amber-200/70">總造成傷害</div>
+          <div id="res-dmg" class="text-xl font-black text-rose-400">0</div>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="rematch()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black hover:brightness-110">
+          🔄 再來一場
+        </button>
+        <button onclick="returnToLobby()" class="flex-1 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white font-black hover:bg-slate-700">
+          🏠 返回大廳
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       7. QR Code 全螢幕高清放大投影彈窗
+       ===================================================================== -->
+  <div id="qr-zoom-modal" onclick="if (event.target === this) closeQrZoomModal();" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="gold-panel rounded-3xl p-6 max-w-md w-full text-center space-y-4 relative">
+      <button type="button" onclick="closeQrZoomModal()" class="absolute top-3 right-3 px-3 py-1 rounded-full bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200 text-xs font-black transition">
+        關閉 ✕
+      </button>
+      <h2 id="qr-zoom-title" class="text-xl md:text-2xl font-black text-amber-300 pt-2">
+        房號 403・掃碼立即加入對戰
+      </h2>
+      <div class="flex justify-center">
+        <div id="qr-zoom-container" class="bg-white p-4 rounded-2xl inline-block shadow-2xl"></div>
+      </div>
+      <p id="qr-zoom-url" class="text-xs text-amber-100/80 break-all bg-slate-950/70 border border-amber-500/30 rounded-xl px-3 py-2 font-mono"></p>
+      <p class="text-[11px] text-amber-200/70">點擊空白處或右上角「關閉 ✕」即可返回大廳</p>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. 內建題庫（國小健體第一單元 36 題完整題庫）
+       ===================================================================== */
+    const QUIZ_BANK = [
+      { q: "下列關於挑選食物的敘述何者正確？", options: ["挑選米、麥、豆類等穀物時，應選擇顆粒完整、無霉味、無砂粒者", "挑選番薯、馬鈴薯等根莖類食物時，應選擇發芽者較具營養", "選擇水果時，應首選壓傷或破裂者，價格比較便宜，對身體也無害", "挑選魚肉時，應選擇眼睛混濁、魚鱗完全脫落者"], ans: 0 },
+      { q: "兒童期的小芳身體正持續生長，可以多攝取哪些食物，來幫助強健骨骼？", options: ["地瓜", "鮮乳", "紅蘿蔔", "葡萄"], ans: 1 },
+      { q: "下列何者不是乳品外包裝應標示的資訊？", options: ["成分", "運輸廠商", "保存期限", "營養標示"], ans: 1 },
+      { q: "下列何者可以幫助強健骨骼和牙齒？", options: ["鈣", "水", "鐵", "膳食纖維"], ans: 0 },
+      { q: "下列何種營養素能提供身體活動的熱量，而且可以幫助長高、長肌肉和修補身體組織，是生成抵抗疾病抗體的重要成分？", options: ["水", "礦物質", "蛋白質", "維生素"], ans: 2 },
+      { q: "下列何種營養素是構成人體的重要成分，可以幫助食物消化、排泄廢物和調節體溫？", options: ["蛋白質", "水", "醣類", "脂肪"], ans: 1 },
+      { q: "下列哪個食物中富含最多的營養素「脂肪」？", options: ["小番茄", "開心果", "雞胸肉", "青花菜"], ans: 1 },
+      { q: "下列何者不是健康餐盤的原則？", options: ["每天早晚一杯奶", "每餐水果拳頭大", "肉跟蔬菜一樣多", "堅果種子一茶匙"], ans: 2 },
+      { q: "小欣常在下課時吃零食、喝奶茶，而且經常吃薯條和炸雞，請問小欣不良的飲食習慣最可能造成什麼健康問題？", options: ["體重過輕", "腸病毒", "肥胖", "近視"], ans: 2 },
+      { q: "小美了解烹調方式可能會影響食物中營養的留存，下列關於烹調方式的敘述，何者可以讓家人吃得更健康？", options: ["避免以清蒸的方式烹調食材", "採用油炸的方式可以快速準備健康餐點", "掌握少油、少糖、少鹽的原則", "以滷肉代替水煮肉片減少營養的流失"], ans: 2 },
+      { q: "不良的飲食習慣可能影響身體健康，下列何者不是常吃紅燈食物可能導致的結果？", options: ["肥胖", "心臟病", "血壓過低", "糖尿病"], ans: 2 },
+      { q: "下列何種乳品是從健康的乳牛、乳羊擠出，經過冷卻且未經其他處理的生乳汁？", options: ["鮮乳", "調味乳", "生乳", "乳飲品"], ans: 2 },
+      { q: "下列何種營養素是身體活動最主要的熱量來源？", options: ["醣類", "礦物質", "維生素", "膳食纖維"], ans: 0 },
+      { q: "下列哪個食物中含膳食纖維最少？", options: ["橄欖油", "青花菜", "草莓", "芋頭"], ans: 0 },
+      { q: "下列何者是紅燈食物？", options: ["鮮乳", "甜甜圈", "杏仁", "海帶"], ans: 1 },
+      { q: "小芳的爸爸正值中年，平時可以怎麼做來預防骨質疏鬆？", options: ["多晒太陽", "多攝取富含鈣和維生素C的食物", "規律運動", "以上皆是"], ans: 3 },
+      { q: "小豪偏食，只吃自己想吃的食物，請問小豪不良的飲食習慣最可能會造成什麼健康問題？", options: ["影響生長發育", "流感", "流行性結膜炎", "登革熱"], ans: 0 },
+      { q: "標示下列何種標章的農產品，表示原料使用可追溯的國產品，而且衛生安全符合要求，品質規格和包裝標示都符合標準規定？", options: ["鮮乳標章", "台灣優良農產品標章(CAS)", "有機農產品標章", "產銷履歷農產品標章(TAP)"], ans: 1 },
+      { q: "爸爸在超市採購食物，請問下列何種食物安全宜購入？", options: ["貼有台灣優良農產品標章(CAS)的菠菜", "過期的調味乳", "魚鱗脫落的魚", "散發霉味的米"], ans: 0 },
+      { q: "下列何種營養素能提供身體活動的熱量，還能保護身體器官？", options: ["維生素", "礦物質", "膳食纖維", "脂肪"], ans: 3 },
+      { q: "貼有下列何種標章的食材，包裝上會有品名、驗證機構、追溯碼等，由此可以知道它從哪裡來，安全有保障？", options: ["鮮乳標章", "台灣優良農產品標章(CAS)", "有機農產品標章", "產銷履歷農產品標章(TAP)"], ans: 3 },
+      { q: "下列何者可以幫助人體製造紅血球？", options: ["鈣", "醣類", "鐵", "脂肪"], ans: 2 },
+      { q: "下列關於營養素的敘述何者錯誤？", options: ["糙米、燕麥比白吐司保留更多維生素、礦物質和膳食纖維", "除了鈣和鐵之外，食物中還有許多其他的礦物質，可以幫助維持身體健康", "水是構成人體的重要成分，我們可以從蔬菜類和水果類食物中攝取", "脂肪可以幫助修補身體組織，是生成抵抗疾病抗體的重要成分"], ans: 3 },
+      { q: "下列哪個食物中富含最多的營養素「蛋白質」？", options: ["菠菜", "南瓜", "鮮乳", "西瓜"], ans: 2 },
+      { q: "下列關於烹調方式對食材影響的敘述何者正確？", options: ["運用水蒸氣來加熱食物，容易破壞食材的營養價值", "以少量的水拌炒食材，可能使油脂與鈉的攝取量過多", "以醬油、滷包等調味料長時間高溫燉煮，可以最大程度保留食物的營養", "運用大量、高溫的油來烹調食物，可能使蛋白質、油脂變質"], ans: 3 },
+      { q: "下列何種營養素無法提供身體熱量？", options: ["醣類", "維生素", "蛋白質", "脂肪"], ans: 1 },
+      { q: "下列關於營養素的敘述何者正確？", options: ["適度晒太陽可以促進身體合成維生素K，以幫助鈣的吸收", "維生素E可以幫助維持視力", "每天至少要喝6~8杯250c.c.的水", "蔬菜類食物含有大量蛋白質"], ans: 2 },
+      { q: "下列哪個食物中富含最多的礦物質「鐵」？", options: ["烤雞", "紅莧菜", "花生", "白饅頭"], ans: 1 },
+      { q: "下列何者不是紅燈食物？", options: ["冰淇淋", "炸雞", "薯條", "水煮玉米"], ans: 3 },
+      { q: "下列何者雖然無法被人體消化和吸收，但它是人體清道夫，可以幫助排便，預防便秘？", options: ["鐵", "蛋白質", "維生素A", "膳食纖維"], ans: 3 },
+      { q: "下列何者不是健康安全消費的方法？", options: ["確認認證標章", "一次大量購入", "確認食物在保存期限內才購買", "仔細觀察食物"], ans: 1 },
+      { q: "阿澤一家人分別處在不同的人生階段，生長狀況與飲食需求也不同，下列有關家人的飲食注意事項敘述何者正確？", options: ["媽媽有貧血的問題，需要補充蛋白質含量高的食物", "幼兒期的弟弟正在快速成長，要多補充油脂來促進生長", "姐姐剛進入青春期，開始有月經，要多補充含鐵的食物", "爺爺的牙齒退化，可以多吃烤豬肉、魷魚等食物"], ans: 2 },
+      { q: "下列誰的飲食習慣營養不夠均衡？", options: ["小童不喝鮮乳", "小芳不吃油炸食物", "小何不喝含糖飲料", "小澤不吃零食"], ans: 0 },
+      { q: "標示下列何種標章的農產品，表示是以國產生乳製造的鮮乳？", options: ["鮮乳標章", "台灣優良農產品標章(CAS)", "有機農產品標章", "產銷履歷農產品標章(TAP)"], ans: 0 },
+      { q: "下列何種乳品是生乳或鮮乳經高壓或高溫滅菌，以無菌包裝後供飲用的乳汁？", options: ["鮮乳", "調味乳", "生乳", "保久乳"], ans: 3 },
+      { q: "下列哪個食物中富含最多的營養素「醣類」？", options: ["玉米", "水", "花生", "鮭魚"], ans: 0 }
+    ];
+
+    /* =====================================================================
+       2. V2 國語主題卡牌資料庫（怪獸皆有獨立 ATK 與 HP！）
+       ===================================================================== */
+    const CARD_POOL = [
+      // 怪獸卡
+      { id: "m_dragon",  type: "monster", name: "文字神龍",   stars: 5, atk: 1800, maxHp: 2200, hp: 2200, icon: "🐉", desc: "傳說級字靈巨龍" },
+      { id: "m_knight",  type: "monster", name: "成語騎士",   stars: 4, atk: 1400, maxHp: 1600, hp: 1600, icon: "🛡️", desc: "四字成語守護者" },
+      { id: "m_mage",    type: "monster", name: "修辭法師",   stars: 4, atk: 1100, maxHp: 1200, hp: 1200, icon: "🔮", desc: "精通排比與譬喻" },
+      { id: "m_warrior", type: "monster", name: "生字戰士",   stars: 3, atk: 900,  maxHp: 1000, hp: 1000, icon: "⚔️", desc: "筆畫鋒利無比" },
+      { id: "m_guard",   type: "monster", name: "標點守衛",   stars: 3, atk: 750,  maxHp: 1500, hp: 1500, icon: "🏰", desc: "防禦堅固的句號盾" },
+      { id: "m_slime",   type: "monster", name: "注音史萊姆", stars: 2, atk: 650,  maxHp: 850,  hp: 850,  icon: "💧", desc: "輕巧靈活的精靈" },
+      // 魔法卡
+      { id: "sp_dict", type: "spell", name: "國語字典", effect: "draw2",   icon: "📖", desc: "直接抽 2 張手牌" },
+      { id: "sp_heal", type: "spell", name: "訂正藥水", effect: "heal600", icon: "🧪", desc: "LP+600 且全怪回血" },
+      { id: "sp_fire", type: "spell", name: "烈焰詞海", effect: "dmg700",  icon: "🔥", desc: "轟擊敵怪/LP 700傷" },
+      { id: "sp_buff", type: "spell", name: "激勵光環", effect: "buff400", icon: "✨", desc: "全怪 ATK/HP +400" },
+      // 陷阱卡
+      { id: "tr_counter", type: "trap", name: "錯字反擊", effect: "reflect500", icon: "⚡", desc: "反彈 500 傷害" },
+      { id: "tr_shield",  type: "trap", name: "標點護盾", effect: "block",      icon: "🛡️", desc: "抵擋本次攻擊" }
+    ];
+
+    /* =====================================================================
+       2.5 V3 去背 2D 精緻向量怪獸角色 SVG 圖鑑與待機動畫對照
+       ===================================================================== */
+    function getMonsterSpriteSVG(id) {
+      switch (id) {
+        case "m_dragon":
+          return `
+            <svg viewBox="0 0 120 120" class="w-full h-full">
+              <defs>
+                <linearGradient id="drgBody" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#facc15"/><stop offset="55%" stop-color="#ea580c"/><stop offset="100%" stop-color="#7c2d12"/>
+                </linearGradient>
+                <linearGradient id="drgWing" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#fde047"/><stop offset="100%" stop-color="#b91c1c"/>
+                </linearGradient>
+              </defs>
+              <path d="M58 52 L14 22 L28 54 L10 68 L42 70 Z" fill="url(#drgWing)" stroke="#fef08a" stroke-width="2"/>
+              <path d="M62 52 L106 22 L92 54 L110 68 L78 70 Z" fill="url(#drgWing)" stroke="#fef08a" stroke-width="2"/>
+              <path d="M46 92 Q60 108 76 86 Q82 64 68 50 Q52 46 44 64 Z" fill="url(#drgBody)" stroke="#fde047" stroke-width="2"/>
+              <path d="M72 88 Q98 92 104 78" fill="none" stroke="#ea580c" stroke-width="6" stroke-linecap="round"/>
+              <path d="M48 34 L36 16 L54 28 Z" fill="#fef08a"/>
+              <path d="M66 34 L78 16 L60 28 Z" fill="#fef08a"/>
+              <ellipse cx="60" cy="40" rx="16" ry="13" fill="url(#drgBody)" stroke="#fde047" stroke-width="2"/>
+              <circle cx="54" cy="37" r="3" fill="#fff"/><circle cx="66" cy="37" r="3" fill="#fff"/>
+              <circle cx="54" cy="37" r="1.4" fill="#000"/><circle cx="66" cy="37" r="1.4" fill="#000"/>
+              <path d="M60 47 Q72 56 88 46 Q78 60 66 56 Z" fill="#fde047" opacity="0.9"/>
+              <path d="M60 49 Q70 55 82 50" fill="none" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/>
+            </svg>`;
+        case "m_knight":
+          return `
+            <svg viewBox="0 0 120 120" class="w-full h-full">
+              <defs>
+                <linearGradient id="knArmor" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#e0f2fe"/><stop offset="50%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#1e3a8a"/>
+                </linearGradient>
+              </defs>
+              <path d="M40 46 L26 98 L94 98 L80 46 Z" fill="#1d4ed8" stroke="#93c5fd" stroke-width="1.5"/>
+              <rect x="42" y="48" width="36" height="40" rx="10" fill="url(#knArmor)" stroke="#bae6fd" stroke-width="2"/>
+              <path d="M60 12 Q78 16 74 30 L58 26 Z" fill="#facc15"/>
+              <circle cx="60" cy="34" r="15" fill="url(#knArmor)" stroke="#e0f2fe" stroke-width="2"/>
+              <rect x="49" y="31" width="22" height="7" rx="3" fill="#0f172a"/>
+              <circle cx="55" cy="34.5" r="2" fill="#38bdf8"/><circle cx="65" cy="34.5" r="2" fill="#38bdf8"/>
+              <rect x="86" y="18" width="6" height="46" rx="2" fill="#f8fafc" stroke="#38bdf8" stroke-width="1.5"/>
+              <polygon points="86,18 89,8 92,18" fill="#fde047"/>
+              <rect x="78" y="60" width="22" height="5" rx="2" fill="#eab308"/>
+              <circle cx="32" cy="68" r="17" fill="#0284c7" stroke="#fde047" stroke-width="3.5"/>
+              <polygon points="32,57 38,68 32,79 26,68" fill="#fef08a"/>
+            </svg>`;
+        case "m_mage":
+          return `
+            <svg viewBox="0 0 120 120" class="w-full h-full">
+              <defs>
+                <linearGradient id="mgRobe" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#c084fc"/><stop offset="100%" stop-color="#4c1d95"/>
+                </linearGradient>
+              </defs>
+              <path d="M60 44 L36 96 Q60 106 84 96 Z" fill="url(#mgRobe)" stroke="#e9d5ff" stroke-width="2"/>
+              <polygon points="60,8 38,38 82,38" fill="#581c87" stroke="#fde047" stroke-width="2"/>
+              <ellipse cx="60" cy="38" rx="26" ry="6" fill="#6b21a8" stroke="#fde047" stroke-width="2"/>
+              <circle cx="60" cy="48" r="11" fill="#fde68a"/>
+              <circle cx="56" cy="47" r="2.2" fill="#7c3aed"/><circle cx="64" cy="47" r="2.2" fill="#7c3aed"/>
+              <line x1="88" y1="22" x2="88" y2="96" stroke="#b45309" stroke-width="5" stroke-linecap="round"/>
+              <circle cx="88" cy="20" r="10" fill="#e879f9" opacity="0.6"/>
+              <polygon points="88,8 92,18 102,20 92,24 88,34 84,24 74,20 84,18" fill="#fef08a"/>
+            </svg>`;
+        case "m_warrior":
+          return `
+            <svg viewBox="0 0 120 120" class="w-full h-full">
+              <defs>
+                <linearGradient id="wrBody" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#f87171"/><stop offset="100%" stop-color="#7f1d1d"/>
+                </linearGradient>
+              </defs>
+              <line x1="90" y1="16" x2="76" y2="98" stroke="#78350f" stroke-width="6" stroke-linecap="round"/>
+              <path d="M88 18 Q112 22 108 48 Q92 42 84 36 Z" fill="#cbd5e1" stroke="#f8fafc" stroke-width="2"/>
+              <rect x="34" y="48" width="44" height="44" rx="12" fill="url(#wrBody)" stroke="#fca5a5" stroke-width="2"/>
+              <circle cx="32" cy="54" r="10" fill="#991b1b" stroke="#fde047" stroke-width="2"/>
+              <circle cx="80" cy="54" r="10" fill="#991b1b" stroke="#fde047" stroke-width="2"/>
+              <circle cx="56" cy="34" r="15" fill="#dc2626" stroke="#fde047" stroke-width="2.5"/>
+              <path d="M44 26 L36 16 L50 22 Z" fill="#fef08a"/><path d="M68 26 L76 16 L62 22 Z" fill="#fef08a"/>
+              <circle cx="51" cy="34" r="2.5" fill="#fef08a"/><circle cx="61" cy="34" r="2.5" fill="#fef08a"/>
+            </svg>`;
+        case "m_guard":
+          return `
+            <svg viewBox="0 0 120 120" class="w-full h-full">
+              <defs>
+                <radialGradient id="gdGlow" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stop-color="#a7f3d0"/><stop offset="100%" stop-color="#059669" stop-opacity="0.1"/>
+                </radialGradient>
+              </defs>
+              <circle cx="60" cy="58" r="46" fill="url(#gdGlow)"/>
+              <path d="M42 54 Q14 34 22 68 Q34 74 44 64 Z" fill="#6ee7b7" opacity="0.85"/>
+              <path d="M78 54 Q106 34 98 68 Q86 74 76 64 Z" fill="#6ee7b7" opacity="0.85"/>
+              <path d="M36 32 L60 22 L84 32 L78 74 L60 96 L42 74 Z" fill="#10b981" stroke="#fef08a" stroke-width="3"/>
+              <rect x="55" y="38" width="10" height="24" rx="5" fill="#fef08a"/>
+              <circle cx="60" cy="72" r="5.5" fill="#fef08a"/>
+            </svg>`;
+        case "m_slime":
+        default:
+          return `
+            <svg viewBox="0 0 120 120" class="w-full h-full">
+              <defs>
+                <radialGradient id="slGrad" cx="40%" cy="35%" r="60%">
+                  <stop offset="0%" stop-color="#e0f2fe"/><stop offset="55%" stop-color="#38bdf8" stop-opacity="0.9"/><stop offset="100%" stop-color="#0284c7" stop-opacity="0.85"/>
+                </radialGradient>
+              </defs>
+              <path d="M22 86 Q20 34 60 28 Q100 34 98 86 Q60 100 22 86 Z" fill="url(#slGrad)" stroke="#bae6fd" stroke-width="2.5"/>
+              <ellipse cx="44" cy="46" rx="10" ry="5" fill="#ffffff" opacity="0.65" transform="rotate(-20 44 46)"/>
+              <circle cx="46" cy="64" r="5" fill="#0f172a"/><circle cx="74" cy="64" r="5" fill="#0f172a"/>
+              <circle cx="48" cy="62" r="1.8" fill="#ffffff"/><circle cx="76" cy="62" r="1.8" fill="#ffffff"/>
+              <path d="M52 74 Q60 80 68 74" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+              <text x="60" y="54" font-size="14" font-weight="900" text-anchor="middle" fill="#fef08a">ㄅ</text>
+            </svg>`;
+      }
+    }
+
+    function getMonsterIdleClass(id) {
+      if (id === "m_slime") return "anim-bounce";
+      if (id === "m_mage" || id === "m_guard") return "anim-float";
+      return "anim-idle";
+    }
+
+    function getMonsterPadColor(id) {
+      const map = {
+        m_dragon: "#f59e0b",
+        m_knight: "#38bdf8",
+        m_mage: "#c084fc",
+        m_warrior: "#f43f5e",
+        m_guard: "#10b981",
+        m_slime: "#0ea5e9"
+      };
+      return map[id] || "#eab308";
+    }
+
+    /* =====================================================================
+       3. Web Audio 合成音效系統
+       ===================================================================== */
+    let audioCtx = null;
+    let isMuted = false;
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) audioCtx = new AudioContextClass();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTone(freq, duration = 0.12, type = "sine", vol = 0.12, delay = 0) {
+      if (isMuted) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime + delay);
+      osc.stop(audioCtx.currentTime + delay + duration);
+    }
+
+    const SFX = {
+      draw: () => { playTone(520, 0.08, "triangle", 0.09); playTone(680, 0.09, "triangle", 0.09, 0.06); },
+      summon: () => {
+        playTone(260, 0.18, "sawtooth", 0.08);
+        playTone(392, 0.22, "triangle", 0.12, 0.08);
+        playTone(523, 0.28, "triangle", 0.14, 0.16);
+        playTone(784, 0.4, "sine", 0.13, 0.24);
+      },
+      beam: () => {
+        playTone(880, 0.12, "sawtooth", 0.1);
+        playTone(440, 0.18, "sawtooth", 0.12, 0.06);
+        playTone(180, 0.22, "square", 0.13, 0.12);
+      },
+      crit: () => {
+        playTone(659, 0.1, "sawtooth", 0.11);
+        playTone(880, 0.1, "sawtooth", 0.12, 0.06);
+        playTone(1174, 0.24, "triangle", 0.15, 0.12);
+      },
+      shatter: () => {
+        playTone(320, 0.09, "square", 0.15);
+        playTone(210, 0.12, "sawtooth", 0.16, 0.05);
+        playTone(110, 0.28, "sawtooth", 0.18, 0.1);
+        playTone(920, 0.08, "triangle", 0.1, 0.12);
+      },
+      spell: () => {
+        [440, 554, 659, 880].forEach((f, i) => playTone(f, 0.18, "sine", 0.11, i * 0.05));
+      },
+      correct: () => { playTone(523, 0.12, "triangle", 0.12); playTone(659, 0.12, "triangle", 0.12, 0.08); playTone(784, 0.18, "triangle", 0.14, 0.16); },
+      wrong: () => { playTone(220, 0.18, "sawtooth", 0.12); playTone(165, 0.24, "sawtooth", 0.12, 0.12); },
+      win: () => { [523, 659, 784, 1046].forEach((f, i) => playTone(f, 0.25, "triangle", 0.14, i * 0.11)); },
+      lose: () => { [392, 349, 311, 261].forEach((f, i) => playTone(f, 0.28, "sawtooth", 0.11, i * 0.14)); }
+    };
+
+    function toggleMute() {
+      isMuted = !isMuted;
+      document.getElementById("btn-mute").innerText = isMuted ? "🔇 已靜音" : "🔊 音效開";
+    }
+
+    /* =====================================================================
+       4. 戰鬥視覺特效系統
+       ===================================================================== */
+    function getElementCenter(el) {
+      if (!el) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }
+
+    function playSummonCircleFX(slotEl) {
+      const fxLayer = document.getElementById("fx-layer");
+      const { x, y } = getElementCenter(slotEl);
+      const div = document.createElement("div");
+      div.className = "summon-circle-fx";
+      div.style.left = x + "px";
+      div.style.top = y + "px";
+      div.innerHTML = `
+        <svg viewBox="0 0 120 120" class="w-full h-full drop-shadow-[0_0_14px_#fde047]">
+          <circle cx="60" cy="60" r="54" fill="none" stroke="#fde047" stroke-width="3" stroke-dasharray="10 6"/>
+          <circle cx="60" cy="60" r="42" fill="rgba(250,204,21,0.18)" stroke="#f59e0b" stroke-width="2"/>
+          <polygon points="60,12 102,86 18,86" fill="none" stroke="#fef08a" stroke-width="2.5"/>
+          <polygon points="60,108 102,34 18,34" fill="none" stroke="#f59e0b" stroke-width="2.5"/>
+        </svg>
+      `;
+      fxLayer.appendChild(div);
+      setTimeout(() => div.remove(), 900);
+    }
+
+    function playBeamFX(fromEl, toEl, isCrit = false) {
+      const fxLayer = document.getElementById("fx-layer");
+      const p1 = getElementCenter(fromEl);
+      const p2 = getElementCenter(toEl);
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const dist = Math.max(40, Math.hypot(dx, dy));
+      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+
+      const beam = document.createElement("div");
+      beam.className = "beam-fx rounded-full";
+      beam.style.left = p1.x + "px";
+      beam.style.top = (p1.y - (isCrit ? 12 : 8)) + "px";
+      beam.style.width = dist + "px";
+      beam.style.height = isCrit ? "24px" : "16px";
+      beam.style.transform = `rotate(${angle}deg)`;
+      beam.style.background = isCrit
+        ? "linear-gradient(90deg, rgba(254,240,138,0.2), #fde047 35%, #ffffff 70%, #f43f5e 100%)"
+        : "linear-gradient(90deg, rgba(56,189,248,0.2), #38bdf8 40%, #fef08a 85%, #ffffff 100%)";
+      beam.style.boxShadow = isCrit
+        ? "0 0 24px #facc15, 0 0 40px #f43f5e"
+        : "0 0 18px #38bdf8, 0 0 26px #fde047";
+      fxLayer.appendChild(beam);
+      setTimeout(() => beam.remove(), 450);
+
+      setTimeout(() => {
+        const slash = document.createElement("div");
+        slash.className = "slash-fx";
+        slash.style.left = p2.x + "px";
+        slash.style.top = p2.y + "px";
+        slash.innerHTML = `
+          <svg viewBox="0 0 100 100" class="w-full h-full">
+            <path d="M12 88 Q52 46 88 12" stroke="${isCrit ? '#fde047' : '#ffffff'}" stroke-width="${isCrit ? 10 : 7}" stroke-linecap="round" fill="none"/>
+            <path d="M22 20 Q50 52 80 82" stroke="${isCrit ? '#f43f5e' : '#38bdf8'}" stroke-width="5" stroke-linecap="round" fill="none"/>
+          </svg>
+        `;
+        fxLayer.appendChild(slash);
+        if (toEl) {
+          toEl.classList.add("hit-flash");
+          setTimeout(() => toEl.classList.remove("hit-flash"), 360);
+        }
+        setTimeout(() => slash.remove(), 420);
+      }, 150);
+    }
+
+    function playShatterFX(slotEl) {
+      if (!slotEl) return;
+      slotEl.classList.add("shatter-fx");
+      SFX.shatter();
+      setTimeout(() => slotEl.classList.remove("shatter-fx"), 560);
+    }
+
+    function triggerScreenShake() {
+      const el = document.getElementById("duel-screen");
+      el.classList.remove("screen-shake");
+      void el.offsetWidth;
+      el.classList.add("screen-shake");
+      setTimeout(() => el.classList.remove("screen-shake"), 380);
+    }
+
+    function spawnDamagePopAt(el, text, color = "#fde047") {
+      const { x, y } = getElementCenter(el);
+      const div = document.createElement("div");
+      div.className = "damage-pop text-xl md:text-3xl";
+      div.style.color = color;
+      div.style.left = x + "px";
+      div.style.top = (y - 12) + "px";
+      div.innerText = text;
+      document.body.appendChild(div);
+      setTimeout(() => div.remove(), 1150);
+    }
+
+    /* =====================================================================
+       5. 全域遊戲狀態與 MQTT 連線管理
+       ===================================================================== */
+    const MAX_LP = 4000;
+    let mqttClient = null;
+    let isConnected = false;
+    let playerId = "p_" + Math.random().toString(36).slice(2, 8);
+    let roomCode = "403";
+    let myName = "決鬥者";
+    let currentRole = "student";
+    let gameMode = "ai";
+    let matchId = null;
+    let oppId = "ai_bot";
+    let oppName = "暗影電腦 AI";
+    let aiTimer = null;
+    let quizTimerInterval = null;
+    let quizStartTime = 0;
+    let pendingQuizAction = null;
+    let quizLocked = false;
+    let matchEnded = false;
+    let selectedTargetSlot = null;
+
+    let me = {};
+    let opp = {};
+    let stats = { correct: 0, wrong: 0, totalTime: 0, totalDamage: 0 };
+
+    const teacherData = { students: {}, matches: {} };
+
+    function createInitialDuelist(name) {
+      return {
+        name,
+        lp: MAX_LP,
+        deck: buildShuffledDeck(),
+        hand: [],
+        monsters: [null, null, null],
+        spells: [null, null],
+        atkBuff: 0,
+        correct: 0
+      };
+    }
+
+    function buildShuffledDeck() {
+      const deck = [];
+      const copies = {
+        m_dragon: 2, m_knight: 2, m_mage: 2, m_warrior: 3, m_guard: 2, m_slime: 3,
+        sp_dict: 2, sp_heal: 2, sp_fire: 2, sp_buff: 1,
+        tr_counter: 2, tr_shield: 1
+      };
+      for (const [id, count] of Object.entries(copies)) {
+        const tpl = CARD_POOL.find(c => c.id === id);
+        for (let i = 0; i < count; i++) {
+          deck.push({ ...tpl, uid: id + "_" + Math.random().toString(36).slice(2, 7) });
+        }
+      }
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function drawCard(duelist, count = 1) {
+      for (let i = 0; i < count; i++) {
+        if (duelist.deck.length === 0) duelist.deck = buildShuffledDeck();
+        if (duelist.hand.length < 7) duelist.hand.push(duelist.deck.pop());
+      }
+    }
+
+    function switchLobbyTab(role) {
+      currentRole = role;
+      const isStu = role === "student";
+      document.getElementById("tab-student").className = isStu
+        ? "py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow"
+        : "py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition";
+      document.getElementById("tab-teacher").className = !isStu
+        ? "py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow"
+        : "py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition";
+      document.getElementById("panel-student").classList.toggle("hidden", !isStu);
+      document.getElementById("panel-teacher").classList.toggle("hidden", isStu);
+      document.getElementById("student-name-group").classList.toggle("hidden", !isStu);
+    }
+
+    function initMqttConnection(room, onReady) {
+      roomCode = (room || "403").trim() || "403";
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (e) {}
+        mqttClient = null;
+      }
+      updateConnBadge("🟡 連線中...", "text-amber-200");
+      const client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+        clientId: "cy_duel_" + playerId + "_" + Math.floor(Math.random() * 999),
+        reconnectPeriod: 2500,
+        clean: true
+      });
+      mqttClient = client;
+
+      client.on("connect", () => {
+        isConnected = true;
+        updateConnBadge("🟢 已連線房號 " + roomCode, "text-emerald-300");
+        client.subscribe(`chinese_duel/${roomCode}/#`);
+        if (onReady) onReady();
+      });
+      client.on("offline", () => {
+        isConnected = false;
+        updateConnBadge("🟡 重新連線中...", "text-amber-300");
+      });
+      client.on("message", (topic, payload) => {
+        try {
+          handleMqttMessage(topic, JSON.parse(payload.toString()));
+        } catch (e) {}
+      });
+    }
+
+    function publishTopic(sub, data) {
+      if (mqttClient && isConnected) {
+        mqttClient.publish(`chinese_duel/${roomCode}/${sub}`, JSON.stringify(data));
+      }
+    }
+
+    function updateConnBadge(text, colorClass) {
+      ["global-conn-badge", "mm-conn-dot", "t-conn-status"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.innerText = text;
+          el.className = el.className.replace(/text-\w+-\d+/g, "") + " " + colorClass;
+        }
+      });
+    }
+
+    function handleMqttMessage(topic, msg) {
+      const base = `chinese_duel/${roomCode}/`;
+      if (topic === base + "presence") {
+        if (msg.role === "student") {
+          teacherData.students[msg.id] = { ...msg, lastSeen: Date.now() };
+          if (currentRole === "teacher") renderTeacherDashboard();
+        }
+        return;
+      }
+      if (topic === base + "matchmaking" && gameMode === "online_wait") {
+        if (msg.id !== playerId && msg.type === "looking") {
+          const newMatchId = [playerId, msg.id].sort().join("_vs_");
+          publishTopic("matchmaking", {
+            type: "accept",
+            matchId: newMatchId,
+            fromId: playerId,
+            fromName: myName,
+            toId: msg.id
+          });
+          startOnlineDuel(newMatchId, msg.id, msg.name);
+        } else if (msg.type === "accept" && msg.toId === playerId) {
+          startOnlineDuel(msg.matchId, msg.fromId, msg.fromName);
+        }
+        return;
+      }
+      if (topic === base + "match_state") {
+        teacherData.matches[msg.matchId] = { ...msg, lastSeen: Date.now() };
+        if (currentRole === "teacher") renderTeacherDashboard();
+        return;
+      }
+      if (matchId && topic === base + `duel/${matchId}`) {
+        if (msg.senderId === playerId) return;
+        handleIncomingDuelEvent(msg);
+      }
+    }
+
+    /* =====================================================================
+       6. 進場流程（AI / 1v1 連線 / 老師監控）
+       ===================================================================== */
+    function readLobbyInputs() {
+      roomCode = document.getElementById("input-room").value.trim() || "403";
+      myName = document.getElementById("input-name").value.trim() || "勇者" + Math.floor(10 + Math.random() * 89);
+    }
+
+    function showScreen(id) {
+      ["lobby-screen", "matchmaking-screen", "duel-screen", "teacher-screen"].forEach(s => {
+        document.getElementById(s).classList.add("hidden");
+      });
+      document.getElementById(id).classList.remove("hidden");
+    }
+
+    function startAiMatch() {
+      ensureAudio();
+      readLobbyInputs();
+      gameMode = "ai";
+      matchId = null;
+      oppId = "ai_bot";
+      oppName = "暗影電腦 AI";
+      beginDuelState();
+      showScreen("duel-screen");
+      startAiLoop();
+      initMqttConnection(roomCode, () => sendPresenceHeartbeat());
+    }
+
+    function startOnlineMatchmaking() {
+      ensureAudio();
+      readLobbyInputs();
+      gameMode = "online_wait";
+      showScreen("matchmaking-screen");
+      document.getElementById("matchmaking-status").innerText = `房號 ${roomCode}・等待同學加入中...`;
+      initMqttConnection(roomCode, () => {
+        sendPresenceHeartbeat();
+        publishTopic("matchmaking", { type: "looking", id: playerId, name: myName });
+      });
+    }
+
+    function switchToAiFromMatchmaking() {
+      startAiMatch();
+    }
+
+    function startOnlineDuel(mId, oId, oName) {
+      gameMode = "online";
+      matchId = mId;
+      oppId = oId;
+      oppName = oName;
+      beginDuelState();
+      showScreen("duel-screen");
+      setBattleLog(`⚔️ 配對成功！對手是「${oppName}」，立即答題召喚怪獸決鬥！`);
+      syncMatchStateToTeacher();
+    }
+
+    function startTeacherMonitor() {
+      readLobbyInputs();
+      currentRole = "teacher";
+      document.getElementById("t-room-code").innerText = roomCode;
+      showScreen("teacher-screen");
+      initMqttConnection(roomCode, () => {});
+      setInterval(() => {
+        if (currentRole === "teacher") renderTeacherDashboard();
+      }, 2000);
+    }
+
+    function returnToLobby() {
+      stopAiLoop();
+      closeQuizModal();
+      document.getElementById("result-modal").classList.add("hidden");
+      matchEnded = true;
+      matchId = null;
+      gameMode = "ai";
+      showScreen("lobby-screen");
+    }
+
+    function rematch() {
+      document.getElementById("result-modal").classList.add("hidden");
+      if (gameMode === "ai") {
+        startAiMatch();
+      } else {
+        startOnlineMatchmaking();
+      }
+    }
+
+    function beginDuelState() {
+      matchEnded = false;
+      selectedTargetSlot = null;
+      stats = { correct: 0, wrong: 0, totalTime: 0, totalDamage: 0 };
+      me = createInitialDuelist(myName);
+      opp = createInitialDuelist(oppName);
+      drawCard(me, 4);
+      drawCard(opp, 4);
+      setBattleLog("⚔️ 決鬥開始！召喚怪獸鎮守戰場，粉碎對手怪獸後溢傷才會扣對方 LP！");
+      renderDuelBoard();
+    }
+
+    function sendPresenceHeartbeat() {
+      publishTopic("presence", {
+        id: playerId,
+        name: myName,
+        role: currentRole,
+        wins: Number(localStorage.getItem("cy_duel_wins") || 0),
+        correct: stats.correct,
+        wrong: stats.wrong
+      });
+    }
+
+    function syncMatchStateToTeacher() {
+      if (!matchId && gameMode !== "ai") return;
+      publishTopic("match_state", {
+        matchId: matchId || ("ai_" + playerId),
+        p1: me.name, p1Lp: me.lp, p1Correct: me.correct,
+        p2: opp.name, p2Lp: opp.lp, p2Correct: opp.correct,
+        mode: gameMode === "ai" ? "AI練習" : "1v1連線"
+      });
+    }
+
+    /* =====================================================================
+       7. 渲染決鬥戰場 UI（含獨立 HP 血條與先打怪獸鎖定提示）
+       ===================================================================== */
+    function renderDuelBoard() {
+      document.getElementById("me-name").innerText = me.name;
+      document.getElementById("me-lp-text").innerText = Math.max(0, me.lp);
+      document.getElementById("me-lp-bar").style.width = Math.max(0, (me.lp / MAX_LP) * 100) + "%";
+      document.getElementById("me-deck-count").innerText = `📚 牌組 ${me.deck.length}`;
+
+      const buffEl = document.getElementById("me-atk-buff");
+      if (me.atkBuff > 0) {
+        buffEl.classList.remove("hidden");
+        buffEl.innerText = `⚡ 蓄力 +${me.atkBuff}`;
+      } else {
+        buffEl.classList.add("hidden");
+      }
+
+      document.getElementById("opp-name").innerText = opp.name;
+      document.getElementById("opp-lp-text").innerText = Math.max(0, opp.lp);
+      document.getElementById("opp-lp-bar").style.width = Math.max(0, (opp.lp / MAX_LP) * 100) + "%";
+      document.getElementById("opp-hand-count").innerText = `🃏 手牌 ${opp.hand.length}`;
+      document.getElementById("opp-correct-count").innerText = `✅ 答對 ${opp.correct}`;
+
+      for (let i = 0; i < 3; i++) {
+        renderFieldMonster("me-m-" + i, me.monsters[i], true, i);
+        renderFieldMonster("opp-m-" + i, opp.monsters[i], false, i);
+      }
+      for (let i = 0; i < 2; i++) {
+        renderFieldSpell("me-s-" + i, me.spells[i], true);
+        renderFieldSpell("opp-s-" + i, opp.spells[i], false);
+      }
+
+      const handEl = document.getElementById("me-hand");
+      handEl.innerHTML = "";
+      me.hand.forEach((card, idx) => {
+        const div = document.createElement("div");
+        const typeCls = card.type === "monster" ? "card-monster" : (card.type === "spell" ? "card-spell" : "card-trap");
+        const tagText = card.type === "monster" ? "怪獸" : (card.type === "spell" ? "魔法" : "陷阱");
+        const statText = card.type === "monster"
+          ? `<div class="text-[10px] font-black text-amber-200 flex justify-between w-full mt-0.5">
+               <span class="text-yellow-300">⚔️${card.atk}</span>
+               <span class="text-emerald-300">HP${card.maxHp}</span>
+             </div>`
+          : `<div class="text-[9px] text-amber-100/90 leading-tight text-center mt-0.5">${card.desc}</div>`;
+
+        div.className = `duel-card ${typeCls} rounded-xl w-24 md:w-28 min-w-[96px] p-2 flex flex-col items-center justify-between shrink-0`;
+        div.innerHTML = `
+          <div class="w-full flex items-center justify-between text-[9px] font-black">
+            <span class="px-1.5 py-0.5 rounded bg-black/50 text-amber-200">${tagText}</span>
+            <span class="text-yellow-300">${card.type === "monster" ? "★".repeat(Math.min(5, card.stars)) : ""}</span>
+          </div>
+          <div class="text-2xl md:text-3xl my-1">${card.icon}</div>
+          <div class="text-[11px] font-black text-white truncate w-full text-center">${card.name}</div>
+          ${statText}
+        `;
+        div.onclick = () => onClickHandCard(idx);
+        handEl.appendChild(div);
+      });
+    }
+
+    function renderFieldMonster(elId, card, isMine, slotIdx) {
+      const el = document.getElementById(elId);
+      if (!card) {
+        el.className = `field-slot rounded-xl ${isMine ? 'h-28 md:h-32' : 'h-24 md:h-28'} flex items-center justify-center p-1 text-[10px] text-amber-200/35 cursor-pointer`;
+        el.innerHTML = `怪獸 ${slotIdx + 1}`;
+        return;
+      }
+      const isLocked = !isMine && selectedTargetSlot === slotIdx;
+      const hpPct = Math.max(0, Math.min(100, (card.hp / card.maxHp) * 100));
+      const hpColor = hpPct > 50 ? "from-emerald-400 to-lime-300" : (hpPct > 25 ? "from-amber-400 to-yellow-300" : "from-rose-500 to-red-400");
+      const padColor = getMonsterPadColor(card.id);
+      const idleClass = getMonsterIdleClass(card.id);
+
+      el.className = `field-slot active-glow ${isLocked ? 'target-lock' : ''} rounded-xl ${isMine ? 'h-28 md:h-32' : 'h-24 md:h-28'} flex items-end justify-center p-0.5`;
+      el.innerHTML = `
+        <div class="summon-pad" style="border-color:${padColor}; box-shadow: 0 0 18px ${padColor}88;"></div>
+        <div class="monster-sprite">
+          <!-- 頭頂懸浮名字與獨立 HP 血條 -->
+          <div class="w-[92%] max-w-[100px] mb-0.5 z-20">
+            <div class="flex items-center justify-between text-[9px] font-black leading-none mb-0.5 drop-shadow-[0_1px_2px_#000]">
+              <span class="${isMine ? 'text-amber-100' : 'text-rose-200'} truncate">${card.name}</span>
+              <span class="text-emerald-300 ml-1">${card.hp}</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-950/90 rounded-full overflow-hidden border border-white/25 shadow">
+              <div class="h-full bg-gradient-to-r ${hpColor} transition-all duration-300" style="width:${hpPct}%"></div>
+            </div>
+          </div>
+          <!-- 透明底 2D 精緻向量怪獸 SVG（無矩形卡牌外框） -->
+          <div class="monster-svg-wrap ${idleClass} ${isMine ? '' : 'scale-95'}">
+            ${getMonsterSpriteSVG(card.id)}
+          </div>
+          <!-- 腳邊 ATK 徽章 -->
+          <div class="absolute bottom-1 right-1 z-20 px-1.5 py-0.5 rounded-md bg-slate-950/90 border border-yellow-400/80 text-[9px] font-black text-yellow-300 shadow">
+            ⚔️${card.atk}
+          </div>
+          ${isLocked ? `<div class="absolute -top-1 left-1/2 -translate-x-1/2 z-30 text-[9px] font-black text-white bg-rose-600 px-1.5 py-0.5 rounded-full shadow animate-pulse">🎯 鎖定</div>` : ''}
+        </div>
+      `;
+    }
+
+    function renderFieldSpell(elId, card, isMine) {
+      const el = document.getElementById(elId);
+      if (!card) {
+        el.className = `field-slot rounded-xl ${isMine ? 'h-28 md:h-32' : 'h-24 md:h-28'} flex items-center justify-center p-1 text-[10px] text-purple-200/35`;
+        el.innerHTML = "魔/陷";
+        return;
+      }
+      el.className = "field-slot active-glow rounded-xl h-28 md:h-32 flex items-center justify-center p-0.5";
+      if (!isMine) {
+        el.innerHTML = `
+          <div class="w-full h-full rounded-lg card-back flex flex-col items-center justify-center p-1">
+            <div class="text-xl">🔮</div>
+            <div class="text-[9px] font-black text-amber-300 mt-1">蓋牌中</div>
+          </div>
+        `;
+      } else {
+        el.innerHTML = `
+          <div class="w-full h-full rounded-lg card-trap flex flex-col items-center justify-between p-1.5 text-center">
+            <span class="text-[8px] font-black text-purple-200">陷阱已覆蓋</span>
+            <div class="text-2xl">${card.icon}</div>
+            <div class="text-[9px] font-black text-white truncate w-full">${card.name}</div>
+          </div>
+        `;
+      }
+    }
+
+    function setBattleLog(msg) {
+      document.getElementById("battle-log").innerText = msg;
+    }
+
+    /* =====================================================================
+       8. 玩家操作互動（召喚 / 發動 / 鎖定對手怪獸攻擊）
+       ===================================================================== */
+    function onClickHandCard(handIdx) {
+      if (matchEnded || quizLocked) return;
+      const card = me.hand[handIdx];
+      if (!card) return;
+
+      if (card.type === "monster") {
+        const emptySlot = me.monsters.findIndex(m => m === null);
+        if (emptySlot === -1) {
+          setBattleLog("⚠️ 你的怪獸區已滿（最多 3 隻）！請先點擊場上怪獸發動攻擊。");
+          return;
+        }
+        openQuizModal(`召喚「${card.name}」(HP ${card.maxHp}) 必答題`, (bonusAtk) => {
+          me.hand.splice(handIdx, 1);
+          const summoned = { ...card, hp: card.maxHp, atk: card.atk + bonusAtk };
+          me.monsters[emptySlot] = summoned;
+          SFX.summon();
+          renderDuelBoard();
+          playSummonCircleFX(document.getElementById("me-m-" + emptySlot));
+          setBattleLog(`🐉 成功召喚【${summoned.name}】ATK ${summoned.atk} / HP ${summoned.hp}！${bonusAtk > 0 ? `(速度暴擊 +${bonusAtk})` : ""}`);
+          sendDuelEvent({ type: "summon", slot: emptySlot, card: summoned });
+        });
+      } else if (card.type === "spell") {
+        openQuizModal(`發動魔法「${card.name}」必答題`, (bonusAtk) => {
+          me.hand.splice(handIdx, 1);
+          SFX.spell();
+          applySpellEffect(me, opp, card, true, bonusAtk);
+          renderDuelBoard();
+          sendDuelEvent({ type: "spell", card, bonusAtk });
+          checkMatchEnd();
+        });
+      } else if (card.type === "trap") {
+        const emptySlot = me.spells.findIndex(s => s === null);
+        if (emptySlot === -1) {
+          setBattleLog("⚠️ 魔法／陷阱區已滿（最多 2 張）！");
+          return;
+        }
+        openQuizModal(`覆蓋陷阱「${card.name}」必答題`, () => {
+          me.hand.splice(handIdx, 1);
+          me.spells[emptySlot] = { ...card };
+          SFX.draw();
+          renderDuelBoard();
+          setBattleLog(`🔮 已在戰場蓋下陷阱卡【${card.name}】，等待對手攻擊觸發！`);
+          sendDuelEvent({ type: "set_trap", slot: emptySlot, card });
+        });
+      }
+    }
+
+    function onClickOppMonsterSlot(oppSlotIdx) {
+      if (matchEnded || quizLocked) return;
+      if (!opp.monsters[oppSlotIdx]) return;
+      selectedTargetSlot = oppSlotIdx;
+      renderDuelBoard();
+      setBattleLog(`🎯 已鎖定對手【${opp.monsters[oppSlotIdx].name}】！請點擊我方怪獸發動攻擊。`);
+    }
+
+    function onClickMyMonsterSlot(slotIdx) {
+      if (matchEnded || quizLocked) return;
+      const attacker = me.monsters[slotIdx];
+      if (!attacker) return;
+
+      const oppAliveSlots = opp.monsters.map((m, i) => m ? i : -1).filter(i => i !== -1);
+      let targetSlot = -1;
+      if (oppAliveSlots.length > 0) {
+        targetSlot = (selectedTargetSlot !== null && opp.monsters[selectedTargetSlot])
+          ? selectedTargetSlot
+          : oppAliveSlots[0];
+      }
+
+      const targetLabel = targetSlot !== -1 ? `攻擊敵怪「${opp.monsters[targetSlot].name}」` : `直接攻擊對手 LP`;
+      openQuizModal(`【${attacker.name}】${targetLabel}`, (bonusAtk) => {
+        const totalAtk = attacker.atk + bonusAtk + me.atkBuff;
+        me.atkBuff = 0;
+        const isCrit = bonusAtk >= 500;
+        resolveMonsterAttack(me, opp, slotIdx, targetSlot, totalAtk, true, isCrit);
+        selectedTargetSlot = null;
+        renderDuelBoard();
+        sendDuelEvent({ type: "attack", attackerSlot: slotIdx, targetSlot, totalAtk, isCrit });
+        checkMatchEnd();
+      });
+    }
+
+    function actionQuickDrawQuiz() {
+      if (matchEnded || quizLocked) return;
+      openQuizModal("⚡ 搶答抽卡＋下次攻擊蓄力", (bonusAtk) => {
+        drawCard(me, 1);
+        me.atkBuff += Math.max(200, bonusAtk);
+        SFX.draw();
+        renderDuelBoard();
+        setBattleLog(`📖 搶答成功！抽到 1 張新牌，並獲得攻擊蓄力 +${Math.max(200, bonusAtk)}！`);
+        sendDuelEvent({ type: "draw_info", handCount: me.hand.length, correct: me.correct });
+      });
+    }
+
+    /* =====================================================================
+       9. V2 戰鬥結算引擎（先打怪獸、打爆粉碎、溢出傷害才扣 LP）
+       ===================================================================== */
+    function resolveMonsterAttack(atkSide, defSide, atkSlot, targetSlot, totalAtk, iAmAttacker, isCrit) {
+      const fromEl = document.getElementById((iAmAttacker ? "me-m-" : "opp-m-") + atkSlot);
+
+      // 1. 檢查防禦方陷阱卡
+      const trapIdx = defSide.spells.findIndex(s => s !== null);
+      if (trapIdx !== -1) {
+        const trap = defSide.spells[trapIdx];
+        defSide.spells[trapIdx] = null;
+        if (trap.effect === "block") {
+          SFX.spell();
+          spawnDamagePopAt(document.getElementById(iAmAttacker ? "opp-zone-panel" : "me-zone-panel"), "🛡️ 護盾擋下!", "#c084fc");
+          setBattleLog(`🛡️ ${defSide.name} 觸發陷阱【${trap.name}】，完全擋下了本次攻擊！`);
+          return;
+        } else if (trap.effect === "reflect500") {
+          atkSide.lp = Math.max(0, atkSide.lp - 500);
+          SFX.wrong();
+          spawnDamagePopAt(document.getElementById(iAmAttacker ? "me-zone-panel" : "opp-zone-panel"), "⚡反彈 -500", "#c084fc");
+          setBattleLog(`⚡ ${defSide.name} 觸發陷阱【${trap.name}】，反彈 500 傷害給 ${atkSide.name}！`);
+          if (iAmAttacker) triggerScreenShake();
+          return;
+        }
+      }
+
+      // 2. 攻擊動畫：怪獸本體往前衝刺 (Lunge) + 能量光束與斬擊
+      if (fromEl) {
+        const lungeCls = iAmAttacker ? "lunge-up" : "lunge-down";
+        fromEl.classList.add(lungeCls);
+        setTimeout(() => fromEl.classList.remove(lungeCls), 440);
+      }
+
+      const defAlive = defSide.monsters.map((m, i) => m ? i : -1).filter(i => i !== -1);
+      if (targetSlot === -1 && defAlive.length > 0) targetSlot = defAlive[0];
+
+      if (targetSlot !== -1 && defSide.monsters[targetSlot]) {
+        const defender = defSide.monsters[targetSlot];
+        const toEl = document.getElementById((iAmAttacker ? "opp-m-" : "me-m-") + targetSlot);
+        if (isCrit) SFX.crit(); else SFX.beam();
+        playBeamFX(fromEl, toEl, isCrit);
+        if (toEl) {
+          toEl.classList.add("hit-knockback");
+          setTimeout(() => toEl.classList.remove("hit-knockback"), 380);
+        }
+
+        const oldHp = defender.hp;
+        defender.hp = oldHp - totalAtk;
+        if (iAmAttacker) stats.totalDamage += totalAtk;
+
+        if (defender.hp <= 0) {
+          // 怪獸打爆粉碎，計算溢傷扣對方 LP
+          const overflow = Math.abs(defender.hp);
+          playShatterFX(toEl);
+          spawnDamagePopAt(toEl, `💥 粉碎!`, "#fde047");
+          defSide.monsters[targetSlot] = null;
+
+          if (overflow > 0) {
+            defSide.lp = Math.max(0, defSide.lp - overflow);
+            const lpPanel = document.getElementById(iAmAttacker ? "opp-zone-panel" : "me-zone-panel");
+            setTimeout(() => spawnDamagePopAt(lpPanel, `溢傷 -${overflow} LP`, "#fb7185"), 260);
+            setBattleLog(`💥 粉碎【${defender.name}】！溢出傷害重創 ${defSide.name} ${overflow} LP！`);
+          } else {
+            setBattleLog(`💥 剛好粉碎【${defender.name}】！對手 LP 未受損。`);
+          }
+          triggerScreenShake();
+        } else {
+          // 怪獸扣血但未粉碎，對手 LP 保護中
+          spawnDamagePopAt(toEl, `-${totalAtk} HP`, isCrit ? "#fde047" : "#fb923c");
+          setBattleLog(`⚔️ 重擊【${defender.name}】扣除 ${totalAtk} HP（剩餘 ${defender.hp}/${defender.maxHp}）！`);
+        }
+      } else {
+        // 對方空場 → 直接攻擊 LP
+        const lpPanel = document.getElementById(iAmAttacker ? "opp-zone-panel" : "me-zone-panel");
+        if (isCrit) SFX.crit(); else SFX.beam();
+        playBeamFX(fromEl, lpPanel, isCrit);
+        defSide.lp = Math.max(0, defSide.lp - totalAtk);
+        if (iAmAttacker) stats.totalDamage += totalAtk;
+        spawnDamagePopAt(lpPanel, `${isCrit ? '⚡暴擊 ' : ''}-${totalAtk} LP`, isCrit ? "#fde047" : "#fb7185");
+        triggerScreenShake();
+        setBattleLog(`🔥 對手空場！直接攻擊造成 ${defSide.name} ${totalAtk} 點傷害！`);
+      }
+
+      if (iAmAttacker) syncMatchStateToTeacher();
+    }
+
+    function applySpellEffect(caster, target, card, iAmCaster, bonusAtk) {
+      const targetPanel = document.getElementById(iAmCaster ? "opp-zone-panel" : "me-zone-panel");
+      const casterPanel = document.getElementById(iAmCaster ? "me-zone-panel" : "opp-zone-panel");
+      if (card.effect === "draw2") {
+        drawCard(caster, 2);
+        spawnDamagePopAt(casterPanel, "📖 抽2張!", "#34d399");
+        setBattleLog(`📖 ${caster.name} 發動【國語字典】，直接抽出 2 張手牌！`);
+      } else if (card.effect === "heal600") {
+        caster.lp = Math.min(MAX_LP, caster.lp + 600);
+        caster.monsters.forEach(m => { if (m) m.hp = Math.min(m.maxHp, m.hp + 400); });
+        spawnDamagePopAt(casterPanel, "💚 +600 LP", "#4ade80");
+        setBattleLog(`🧪 ${caster.name} 發動【訂正藥水】，回復 600 LP 且全體怪獸 +400 HP！`);
+      } else if (card.effect === "dmg700") {
+        const dmg = 700 + (bonusAtk >= 500 ? 300 : 0);
+        const aliveSlot = target.monsters.findIndex(m => m !== null);
+        if (aliveSlot !== -1) {
+          const m = target.monsters[aliveSlot];
+          const el = document.getElementById((iAmCaster ? "opp-m-" : "me-m-") + aliveSlot);
+          playBeamFX(casterPanel, el, dmg > 700);
+          m.hp -= dmg;
+          if (iAmCaster) stats.totalDamage += dmg;
+          if (m.hp <= 0) {
+            const ov = Math.abs(m.hp);
+            playShatterFX(el);
+            target.monsters[aliveSlot] = null;
+            target.lp = Math.max(0, target.lp - ov);
+            setBattleLog(`🔥 【烈焰詞海】粉碎 ${m.name}！溢傷 ${ov} LP！`);
+          } else {
+            spawnDamagePopAt(el, `-${dmg} HP`, "#fb923c");
+            setBattleLog(`🔥 【烈焰詞海】轟擊 ${m.name} ${dmg} 點傷害！`);
+          }
+        } else {
+          target.lp = Math.max(0, target.lp - dmg);
+          if (iAmCaster) stats.totalDamage += dmg;
+          spawnDamagePopAt(targetPanel, `🔥 -${dmg} LP`, "#fb7185");
+          triggerScreenShake();
+          setBattleLog(`🔥 【烈焰詞海】直接轟擊 ${target.name} ${dmg} LP！`);
+        }
+      } else if (card.effect === "buff400") {
+        let count = 0;
+        caster.monsters.forEach(m => {
+          if (m) {
+            m.atk += 400;
+            m.maxHp += 400;
+            m.hp += 400;
+            count++;
+          }
+        });
+        spawnDamagePopAt(casterPanel, "✨ 全怪+400", "#fde047");
+        setBattleLog(`✨ ${caster.name} 發動【激勵光環】，場上 ${count} 隻怪獸 ATK/HP 各 +400！`);
+      }
+      syncMatchStateToTeacher();
+    }
+
+    /* =====================================================================
+       10. 答題彈窗（獨立隨機抽題 + 速度計時）
+       ===================================================================== */
+    function openQuizModal(actionLabel, onCorrectCallback) {
+      if (matchEnded) return;
+      quizLocked = true;
+      const qObj = QUIZ_BANK[Math.floor(Math.random() * QUIZ_BANK.length)];
+      pendingQuizAction = { qObj, onCorrectCallback };
+
+      document.getElementById("quiz-action-label").innerText = "⚔️ " + actionLabel;
+      document.getElementById("quiz-question").innerText = qObj.q;
+      const feedbackEl = document.getElementById("quiz-feedback");
+      feedbackEl.classList.add("hidden");
+
+      const optsEl = document.getElementById("quiz-options");
+      optsEl.innerHTML = "";
+      qObj.options.forEach((optText, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "w-full text-left px-4 py-3 rounded-2xl bg-slate-900/90 hover:bg-amber-500/20 border-2 border-amber-500/40 hover:border-yellow-300 text-amber-50 font-bold text-sm md:text-base transition active:scale-98";
+        btn.innerHTML = `<span class="inline-block w-6 text-yellow-300 font-black">${["A","B","C","D"][idx]}.</span> ${optText}`;
+        btn.onclick = () => submitQuizAnswer(idx, btn);
+        optsEl.appendChild(btn);
+      });
+
+      document.getElementById("quiz-modal").classList.remove("hidden");
+      quizStartTime = performance.now();
+      clearInterval(quizTimerInterval);
+      quizTimerInterval = setInterval(() => {
+        const sec = ((performance.now() - quizStartTime) / 1000).toFixed(1);
+        const timerEl = document.getElementById("quiz-timer");
+        timerEl.innerText = `⏱️ ${sec} 秒`;
+        timerEl.className = Number(sec) <= 3
+          ? "text-sm font-black text-emerald-300 px-3 py-1 rounded-full bg-slate-950 border border-emerald-400"
+          : (Number(sec) <= 6
+              ? "text-sm font-black text-yellow-300 px-3 py-1 rounded-full bg-slate-950 border border-yellow-400"
+              : "text-sm font-black text-rose-300 px-3 py-1 rounded-full bg-slate-950 border border-rose-400");
+      }, 100);
+    }
+
+    function submitQuizAnswer(choiceIdx) {
+      if (!pendingQuizAction) return;
+      clearInterval(quizTimerInterval);
+      const elapsed = (performance.now() - quizStartTime) / 1000;
+      const { qObj, onCorrectCallback } = pendingQuizAction;
+      pendingQuizAction = null;
+
+      const allBtns = document.querySelectorAll("#quiz-options button");
+      allBtns.forEach(b => (b.disabled = true));
+
+      const feedbackEl = document.getElementById("quiz-feedback");
+      feedbackEl.classList.remove("hidden");
+
+      if (choiceIdx === qObj.ans) {
+        SFX.correct();
+        me.correct++;
+        stats.correct++;
+        stats.totalTime += elapsed;
+        let bonusAtk = 0;
+        let msg = `✅ 答對了！（${elapsed.toFixed(1)} 秒）`;
+        if (elapsed <= 3) {
+          bonusAtk = 500;
+          msg = `⚡ 神速暴擊！（${elapsed.toFixed(1)} 秒）獲得 +500 攻擊力加成！`;
+        } else if (elapsed <= 6) {
+          bonusAtk = 300;
+          msg = `🔥 疾風答對！（${elapsed.toFixed(1)} 秒）獲得 +300 攻擊力加成！`;
+        }
+        feedbackEl.className = "text-center text-sm font-black p-3 rounded-xl bg-emerald-900/80 border border-emerald-400 text-emerald-200";
+        feedbackEl.innerText = msg;
+        allBtns[choiceIdx].className += " !bg-emerald-700 !border-emerald-300";
+
+        setTimeout(() => {
+          closeQuizModal();
+          onCorrectCallback(bonusAtk);
+          sendPresenceHeartbeat();
+        }, 650);
+      } else {
+        SFX.wrong();
+        stats.wrong++;
+        stats.totalTime += elapsed;
+        me.lp = Math.max(0, me.lp - 200);
+        feedbackEl.className = "text-center text-sm font-black p-3 rounded-xl bg-rose-900/85 border border-rose-400 text-rose-200";
+        feedbackEl.innerText = `❌ 答錯了！正確答案是「${qObj.options[qObj.ans]}」，自扣 200 LP！`;
+        allBtns[choiceIdx].className += " !bg-rose-800 !border-rose-400";
+        if (allBtns[qObj.ans]) allBtns[qObj.ans].className += " !bg-emerald-700 !border-emerald-300";
+
+        setTimeout(() => {
+          closeQuizModal();
+          renderDuelBoard();
+          triggerScreenShake();
+          spawnDamagePopAt(document.getElementById("me-zone-panel"), "-200 LP", "#fb7185");
+          setBattleLog(`❌ 答錯了！該動作取消並自扣 200 LP。`);
+          sendDuelEvent({ type: "penalty", lp: me.lp });
+          sendPresenceHeartbeat();
+          checkMatchEnd();
+        }, 1250);
+      }
+    }
+
+    function closeQuizModal() {
+      clearInterval(quizTimerInterval);
+      document.getElementById("quiz-modal").classList.add("hidden");
+      quizLocked = false;
+    }
+
+    /* =====================================================================
+       11. MQTT 1v1 同步事件處理
+       ===================================================================== */
+    function sendDuelEvent(payload) {
+      if (gameMode === "online" && matchId) {
+        publishTopic(`duel/${matchId}`, { ...payload, senderId: playerId });
+      }
+    }
+
+    function handleIncomingDuelEvent(msg) {
+      if (matchEnded) return;
+      if (msg.type === "summon") {
+        opp.monsters[msg.slot] = msg.card;
+        opp.correct++;
+        SFX.summon();
+        renderDuelBoard();
+        playSummonCircleFX(document.getElementById("opp-m-" + msg.slot));
+        setBattleLog(`⚠️ 對手召喚了【${msg.card.name}】ATK ${msg.card.atk} / HP ${msg.card.hp}！`);
+      } else if (msg.type === "set_trap") {
+        opp.spells[msg.slot] = msg.card;
+        renderDuelBoard();
+        setBattleLog(`🔮 對手在場上蓋了一張神祕的魔法／陷阱卡...`);
+      } else if (msg.type === "spell") {
+        opp.correct++;
+        SFX.spell();
+        applySpellEffect(opp, me, msg.card, false, msg.bonusAtk || 0);
+        renderDuelBoard();
+        checkMatchEnd();
+      } else if (msg.type === "attack") {
+        opp.correct++;
+        resolveMonsterAttack(opp, me, msg.attackerSlot, msg.targetSlot, msg.totalAtk, false, msg.isCrit);
+        renderDuelBoard();
+        checkMatchEnd();
+      } else if (msg.type === "penalty") {
+        opp.lp = msg.lp;
+        renderDuelBoard();
+        setBattleLog(`😄 對手答錯題目，自扣 200 LP！`);
+        checkMatchEnd();
+      } else if (msg.type === "draw_info") {
+        opp.correct = msg.correct;
+        renderDuelBoard();
+      }
+    }
+
+    /* =====================================================================
+       12. 智慧 AI 電腦陪練引擎
+       ===================================================================== */
+    function startAiLoop() {
+      stopAiLoop();
+      aiTimer = setInterval(() => {
+        if (matchEnded || gameMode !== "ai") return;
+        const emptyM = opp.monsters.findIndex(m => m === null);
+        const mIdx = opp.hand.findIndex(c => c.type === "monster");
+        const aliveOpp = opp.monsters.map((m, i) => m ? i : -1).filter(i => i !== -1);
+        const aliveMe = me.monsters.map((m, i) => m ? i : -1).filter(i => i !== -1);
+
+        if (emptyM !== -1 && mIdx !== -1 && Math.random() < 0.65) {
+          const card = opp.hand.splice(mIdx, 1)[0];
+          const summoned = { ...card, hp: card.maxHp };
+          opp.monsters[emptyM] = summoned;
+          opp.correct++;
+          SFX.summon();
+          renderDuelBoard();
+          playSummonCircleFX(document.getElementById("opp-m-" + emptyM));
+          setBattleLog(`🤖 AI 召喚了【${summoned.name}】ATK ${summoned.atk} / HP ${summoned.hp}！`);
+        } else if (aliveOpp.length > 0 && Math.random() < 0.72) {
+          const atkSlot = aliveOpp[Math.floor(Math.random() * aliveOpp.length)];
+          const targetSlot = aliveMe.length > 0 ? aliveMe[Math.floor(Math.random() * aliveMe.length)] : -1;
+          const totalAtk = opp.monsters[atkSlot].atk + (Math.random() < 0.25 ? 300 : 0);
+          opp.correct++;
+          resolveMonsterAttack(opp, me, atkSlot, targetSlot, totalAtk, false, totalAtk > opp.monsters[atkSlot].atk);
+          renderDuelBoard();
+          checkMatchEnd();
+        } else {
+          drawCard(opp, 1);
+          renderDuelBoard();
+        }
+      }, 4800);
+    }
+
+    function stopAiLoop() {
+      if (aiTimer) { clearInterval(aiTimer); aiTimer = null; }
+    }
+
+    /* =====================================================================
+       13. 勝負結算與老師大螢幕渲染
+       ===================================================================== */
+    function checkMatchEnd() {
+      if (matchEnded) return;
+      if (opp.lp <= 0 || me.lp <= 0) {
+        matchEnded = true;
+        stopAiLoop();
+        closeQuizModal();
+        const isWin = opp.lp <= 0;
+        if (isWin) {
+          SFX.win();
+          const wins = Number(localStorage.getItem("cy_duel_wins") || 0) + 1;
+          localStorage.setItem("cy_duel_wins", String(wins));
+        } else {
+          SFX.lose();
+        }
+        sendPresenceHeartbeat();
+        const totalQ = stats.correct + stats.wrong;
+        document.getElementById("res-icon").innerText = isWin ? "🏆" : "💔";
+        document.getElementById("res-title").innerText = isWin ? "決鬥勝利！" : "惜敗收場！";
+        document.getElementById("res-subtitle").innerText = isWin ? `你成功擊潰了「${opp.name}」！` : `別灰心，再答快一點就能反敗為勝！`;
+        document.getElementById("res-correct").innerText = stats.correct;
+        document.getElementById("res-acc").innerText = totalQ ? Math.round((stats.correct / totalQ) * 100) + "%" : "0%";
+        document.getElementById("res-avg-sec").innerText = totalQ ? (stats.totalTime / totalQ).toFixed(1) + " 秒" : "0.0 秒";
+        document.getElementById("res-dmg").innerText = stats.totalDamage;
+        document.getElementById("result-modal").classList.remove("hidden");
+      }
+    }
+
+    function renderTeacherDashboard() {
+      const now = Date.now();
+      const activeStudents = Object.values(teacherData.students).filter(s => now - s.lastSeen < 60000);
+      const activeMatches = Object.values(teacherData.matches).filter(m => now - m.lastSeen < 60000);
+
+      let totalCorrect = 0, totalWrong = 0;
+      activeStudents.forEach(s => { totalCorrect += s.correct || 0; totalWrong += s.wrong || 0; });
+      const totalAns = totalCorrect + totalWrong;
+
+      document.getElementById("t-stat-online").innerText = activeStudents.length;
+      document.getElementById("t-stat-matches").innerText = activeMatches.length;
+      document.getElementById("t-stat-answered").innerText = totalAns;
+      document.getElementById("t-stat-accuracy").innerText = totalAns ? Math.round((totalCorrect / totalAns) * 100) + "%" : "0%";
+
+      const matchListEl = document.getElementById("t-matches-list");
+      matchListEl.innerHTML = activeMatches.length === 0
+        ? `<div class="text-sm text-slate-400 text-center py-8">等待學生連線開戰中...</div>`
+        : activeMatches.map(m => `
+            <div class="bg-slate-950/80 border border-amber-500/35 rounded-2xl p-3 flex flex-col gap-1.5">
+              <div class="flex justify-between text-[11px] font-black text-amber-300">
+                <span>${m.mode}</span>
+                <span>答題數 ${m.p1Correct || 0} : ${m.p2Correct || 0}</span>
+              </div>
+              <div class="flex items-center justify-between text-sm font-black">
+                <span class="text-emerald-300">${m.p1} (${m.p1Lp} LP)</span>
+                <span class="text-amber-400">VS</span>
+                <span class="text-rose-300">${m.p2} (${m.p2Lp} LP)</span>
+              </div>
+            </div>
+          `).join("");
+
+      const lbEl = document.getElementById("t-leaderboard");
+      const sorted = [...activeStudents].sort((a, b) => (b.wins || 0) - (a.wins || 0) || (b.correct || 0) - (a.correct || 0));
+      lbEl.innerHTML = sorted.length === 0
+        ? `<div class="text-sm text-slate-400 text-center py-8">尚無戰績資料</div>`
+        : sorted.map((s, idx) => `
+            <div class="flex items-center justify-between bg-slate-950/75 border border-amber-500/25 rounded-xl px-3 py-2 text-sm">
+              <span class="font-black text-amber-200">${idx + 1}. ${s.name}</span>
+              <span class="text-xs font-bold text-emerald-300">${s.wins || 0} 勝 / ${s.correct || 0} 題</span>
+            </div>
+          `).join("");
+
+      const stuListEl = document.getElementById("t-students-list");
+      stuListEl.innerHTML = activeStudents.length === 0
+        ? `<span class="text-xs text-slate-400">目前尚無學生在線</span>`
+        : activeStudents.map(s => `<span class="px-3 py-1 rounded-full bg-slate-900 border border-amber-400/40 text-amber-100 text-xs font-bold">${s.name}</span>`).join("");
+    }
+
+    /* =====================================================================
+       14. 大廳 QR Code 產生、放大投影彈窗與自動帶入房號
+       ===================================================================== */
+    function getJoinRoomUrl() {
+      const code = (document.getElementById("input-room")?.value || "403").trim() || "403";
+      const baseUrl = window.location.href.split("?")[0].split("#")[0];
+      return `${baseUrl}?room=${encodeURIComponent(code)}`;
+    }
+
+    function updateLobbyQRCode() {
+      const container = document.getElementById("lobby-qrcode");
+      if (!container || typeof QRCode === "undefined") return;
+      container.innerHTML = "";
+      try {
+        new QRCode(container, {
+          text: getJoinRoomUrl(),
+          width: 140,
+          height: 140,
+          colorDark: "#0f172a",
+          colorLight: "#ffffff",
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      } catch (e) {
+        container.innerHTML = `<div class="text-[11px] font-bold text-slate-700 p-2 text-center">網址過長，請直接輸入房號加入</div>`;
+      }
+    }
+
+    function openQrZoomModal() {
+      const modal = document.getElementById("qr-zoom-modal");
+      const container = document.getElementById("qr-zoom-container");
+      const titleEl = document.getElementById("qr-zoom-title");
+      const urlEl = document.getElementById("qr-zoom-url");
+      const code = (document.getElementById("input-room")?.value || "403").trim() || "403";
+      const joinUrl = getJoinRoomUrl();
+
+      if (titleEl) titleEl.innerText = `房號 ${code}・掃碼立即加入對戰`;
+      if (urlEl) urlEl.innerText = joinUrl;
+      if (container && typeof QRCode !== "undefined") {
+        container.innerHTML = "";
+        try {
+          new QRCode(container, {
+            text: joinUrl,
+            width: 300,
+            height: 300,
+            colorDark: "#0f172a",
+            colorLight: "#ffffff",
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        } catch (e) {
+          container.innerHTML = `<div class="text-sm font-bold text-slate-700 p-4 text-center">網址過長無法產生 QR Code<br>請讓學生直接輸入房號 ${code}</div>`;
+        }
+      }
+      modal.classList.remove("hidden");
+    }
+
+    function closeQrZoomModal() {
+      document.getElementById("qr-zoom-modal").classList.add("hidden");
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlRoom = params.get("room");
+      const roomInput = document.getElementById("input-room");
+      if (urlRoom && roomInput) {
+        roomInput.value = urlRoom.trim().slice(0, 8);
+        roomCode = roomInput.value;
+      }
+      if (roomInput) {
+        roomInput.addEventListener("input", () => {
+          updateLobbyQRCode();
+        });
+      }
+      updateLobbyQRCode();
+    });
+  </script>
+</body>
+</html>
