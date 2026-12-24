@@ -1,0 +1,1998 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>電路王：大富翁（極速競速版・44題電路題庫）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Noto Sans TC', sans-serif;
+      background: radial-gradient(circle at 50% 30%, #1e1b4b 0%, #0f172a 55%, #070a14 100%);
+      color: #fef3c7;
+      overflow-x: hidden;
+    }
+    .gold-panel {
+      background: linear-gradient(145deg, rgba(24, 24, 48, 0.94), rgba(11, 13, 28, 0.96));
+      border: 2px solid #d4af37;
+      box-shadow: 0 0 18px rgba(212, 175, 55, 0.22), inset 0 0 12px rgba(212, 175, 55, 0.08);
+    }
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-template-rows: repeat(7, minmax(0, 1fr));
+      gap: 4px;
+    }
+    /* 清新立體桌遊風格：亮藍海域台灣地圖視窗 */
+    .taiwan-map-wrap {
+      position: relative;
+      width: 100%;
+      height: clamp(480px, 68vh, 760px);
+      border-radius: 1.25rem;
+      overflow: hidden;
+      background: radial-gradient(circle at 52% 46%, #38bdf8 0%, #0ea5e9 52%, #0284c7 100%);
+      border: 2px solid rgba(254, 240, 138, 0.75);
+      box-shadow: inset 0 0 36px rgba(3, 105, 161, 0.45);
+      touch-action: none;
+      cursor: grab;
+    }
+    .taiwan-map-wrap.is-dragging {
+      cursor: grabbing;
+    }
+    .map-stage {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1200px;
+      height: 1400px;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+    .map-controls {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 35;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .map-ctrl-btn {
+      padding: 6px 10px;
+      border-radius: 0.75rem;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1.5px solid rgba(212, 175, 55, 0.65);
+      color: #fde68a;
+      font-size: 12px;
+      font-weight: 900;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(6px);
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+    .map-ctrl-btn:hover {
+      background: rgba(30, 41, 59, 0.96);
+    }
+    .map-ctrl-btn:active {
+      transform: scale(0.94);
+    }
+    .taiwan-svg-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    /* 立體圓形白色棋格徽章 */
+    .map-node {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      z-index: 10;
+      transition: transform 0.18s ease;
+    }
+    .map-node:hover {
+      z-index: 25;
+      transform: translate(-50%, -56%) scale(1.08);
+    }
+    .map-node-disc {
+      width: 62px;
+      height: 62px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: 4px solid #fde047;
+      box-shadow: 0 6px 0 #cbd5e1, 0 10px 18px rgba(2, 132, 199, 0.38);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .map-node-label {
+      margin-top: 6px;
+      padding: 2px 9px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.96);
+      border: 2px solid #0ea5e9;
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 900;
+      white-space: nowrap;
+      box-shadow: 0 3px 8px rgba(2, 132, 199, 0.28);
+    }
+    .map-node-price {
+      font-size: 10px;
+      font-weight: 900;
+      color: #b45309;
+      line-height: 1;
+      margin-top: 1px;
+    }
+    .map-node-tokens {
+      position: absolute;
+      bottom: calc(100% - 8px);
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 2px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .map-center-panel {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      width: min(290px, 46%);
+      z-index: 35;
+      background: linear-gradient(145deg, rgba(15, 23, 42, 0.88), rgba(7, 10, 20, 0.92));
+      backdrop-filter: blur(10px);
+    }
+    @media (max-width: 767px) {
+      .map-center-panel {
+        left: 50%;
+        right: auto;
+        top: auto;
+        bottom: 10px;
+        transform: translateX(-50%);
+        width: calc(100% - 20px);
+        max-width: 380px;
+      }
+    }
+    .tile-card {
+      position: relative;
+      border-radius: 0.75rem;
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 23, 42, 0.9);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 2px;
+      overflow: hidden;
+      min-height: 54px;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    @media (min-width: 768px) {
+      .tile-card { min-height: 76px; padding: 4px; }
+    }
+    .tile-owner-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 0.75rem;
+      pointer-events: none;
+      border: 3px solid transparent;
+    }
+    /* 酷炫 2D/3D 奇幻人物棋子外觀樣式 */
+    .token-wrapper {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      animation: tokenBounce 2s infinite ease-in-out;
+      transform-origin: bottom center;
+    }
+    /* 棋子上方高對比度玩家名稱膠囊標籤 */
+    .token-name-tag {
+      padding: 1px 6px;
+      margin-bottom: 2px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid var(--glow-color, #fde047);
+      color: #ffffff;
+      font-size: 9px;
+      font-weight: 900;
+      line-height: 1.15;
+      white-space: nowrap;
+      max-width: 72px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65), 0 0 6px var(--glow-color, #fde047);
+      pointer-events: none;
+      z-index: 30;
+    }
+    @media (min-width: 768px) {
+      .token-name-tag {
+        font-size: 10px;
+        padding: 1px 7px;
+        max-width: 84px;
+      }
+    }
+    .token-avatar-svg {
+      width: 26px;
+      height: 28px;
+      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+      transition: transform 0.18s ease;
+    }
+    @media (min-width: 768px) {
+      .token-avatar-svg { width: 34px; height: 38px; }
+    }
+    .token-base {
+      width: 16px;
+      height: 4px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.5);
+      margin-top: -1px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      box-shadow: 0 0 6px var(--glow-color, #fff);
+    }
+    @media (min-width: 768px) {
+      .token-base { width: 22px; height: 5px; }
+    }
+    .token-avatar-bar {
+      width: 30px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.65));
+    }
+    @keyframes tokenBounce {
+      0%, 100% { transform: translateY(0) scaleY(1); }
+      50% { transform: translateY(-3px) scaleY(1.03); }
+    }
+    @keyframes floatPop {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.9); }
+      30% { opacity: 1; transform: translate(-50%, -24px) scale(1.25); }
+      100% { opacity: 0; transform: translate(-50%, -64px) scale(1); }
+    }
+    .float-pop {
+      position: fixed;
+      z-index: 90;
+      font-weight: 900;
+      pointer-events: none;
+      white-space: nowrap;
+      text-shadow: 0 3px 10px rgba(0, 0, 0, 0.95);
+      animation: floatPop 1.15s ease-out forwards;
+    }
+    @keyframes diceSpin {
+      0% { transform: rotate(0deg) scale(1); }
+      50% { transform: rotate(180deg) scale(1.25); }
+      100% { transform: rotate(360deg) scale(1); }
+    }
+    .dice-rolling { animation: diceSpin 0.45s ease-in-out; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.45); border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 右上角連線狀態與音效按鈕 -->
+  <div class="fixed top-2 right-2 z-40 flex items-center gap-2">
+    <span id="global-conn-badge" class="text-[11px] font-black px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-500/40 text-amber-200">
+      🟡 尚未連線
+    </span>
+    <button id="btn-mute" onclick="toggleMute()" class="px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-400/60 text-amber-300 text-xs font-black hover:bg-slate-800 transition">
+      🔊 音效開
+    </button>
+  </div>
+
+  <!-- =====================================================================
+       1. 登入大廳（單機 AI / 2~4 人連線 / 老師大螢幕監控）
+       ===================================================================== -->
+  <div id="lobby-screen" class="min-h-screen flex items-center justify-center p-3 md:p-6">
+    <div class="gold-panel rounded-3xl p-5 md:p-8 max-w-2xl w-full relative overflow-hidden">
+      <div class="text-center mb-5">
+        <div class="inline-block px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black tracking-widest mb-2">
+          國小自然・電路單元・44 題完整題庫・極速競速大富翁
+        </div>
+        <h1 class="text-3xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-200 via-yellow-400 to-amber-600 drop-shadow">
+          🎲 電路王：大富翁
+        </h1>
+        <p class="text-xs md:text-sm text-amber-100/80 mt-2">
+          免等回合各自比速度・擲骰與買地答對 +1000 元・8 分鐘倒數總資產結算！
+        </p>
+      </div>
+
+      <!-- 頁籤切換 -->
+      <div class="grid grid-cols-2 gap-2 bg-slate-950/80 p-1.5 rounded-2xl border border-amber-500/30 mb-5">
+        <button id="tab-student" onclick="switchLobbyTab('student')" class="py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow">
+          🎮 學生進場競速
+        </button>
+        <button id="tab-teacher" onclick="switchLobbyTab('teacher')" class="py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition">
+          🖥️ 老師大螢幕監控
+        </button>
+      </div>
+
+      <!-- 班級房號與姓名 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+        <div>
+          <label class="block text-xs font-bold text-amber-300 mb-1">房間號碼（同號同房／可自創）</label>
+          <div class="flex gap-2">
+            <input id="input-room" type="text" maxlength="8" value=""
+                   placeholder="輸入房號"
+                   class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border-2 border-amber-500/50 focus:border-yellow-300 text-amber-100 text-lg font-black text-center tracking-widest outline-none" />
+            <button type="button" onclick="createNewFriendRoom()"
+                    class="shrink-0 px-3 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:brightness-110 text-slate-950 font-black text-xs shadow active:scale-95 transition whitespace-nowrap">
+              🎲 創房
+            </button>
+          </div>
+          <p id="room-create-hint" class="text-[11px] text-emerald-300 mt-1 hidden"></p>
+        </div>
+        <div id="student-name-group">
+          <label class="block text-xs font-bold text-amber-300 mb-1">玩家姓名／座號</label>
+          <input id="input-name" type="text" maxlength="10" placeholder="例如：05 小勇者"
+                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border-2 border-amber-500/50 focus:border-yellow-300 text-amber-100 text-base font-bold text-center outline-none" />
+        </div>
+      </div>
+
+      <!-- 角色選擇區（可點擊自由選擇 4 款奇幻角色） -->
+      <div class="mb-4">
+        <div class="flex items-center justify-between mb-2">
+          <label class="block text-xs font-bold text-amber-300">選擇你的專屬角色（點擊卡片切換）</label>
+          <span id="selected-avatar-label" class="text-[11px] font-black text-yellow-300 bg-amber-500/20 border border-amber-400/50 px-2.5 py-0.5 rounded-full">
+            已選：太陽金獅王
+          </span>
+        </div>
+        <div id="lobby-avatar-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <button type="button" data-avatar-idx="0" onclick="selectLobbyAvatar(0)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-yellow-300 bg-amber-500/20 shadow-[0_0_16px_rgba(251,191,36,0.45)] transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="0"></div>
+            <span class="text-xs font-black text-amber-200">太陽金獅王</span>
+          </button>
+          <button type="button" data-avatar-idx="1" onclick="selectLobbyAvatar(1)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-slate-700 bg-slate-900/70 hover:border-sky-400/70 transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge hidden absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="1"></div>
+            <span class="text-xs font-black text-sky-200">藍海豚法師</span>
+          </button>
+          <button type="button" data-avatar-idx="2" onclick="selectLobbyAvatar(2)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-slate-700 bg-slate-900/70 hover:border-rose-400/70 transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge hidden absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="2"></div>
+            <span class="text-xs font-black text-rose-200">烈焰紅狐俠</span>
+          </button>
+          <button type="button" data-avatar-idx="3" onclick="selectLobbyAvatar(3)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-slate-700 bg-slate-900/70 hover:border-emerald-400/70 transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge hidden absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="3"></div>
+            <span class="text-xs font-black text-emerald-200">翠竹熊武者</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- QR Code 掃碼卡片 -->
+      <div class="bg-slate-950/70 border border-amber-500/40 rounded-2xl p-3.5 mb-4 flex flex-col sm:flex-row items-center justify-center gap-4">
+        <div id="lobby-qrcode" onclick="openQrZoomModal()" class="cursor-pointer bg-white p-2 rounded-xl inline-block shadow-lg hover:scale-105 transition"></div>
+        <div class="text-center sm:text-left space-y-1.5">
+          <div class="text-sm font-black text-amber-300">📱 學生平板掃碼加入</div>
+          <p class="text-xs text-amber-100/80">掃描後自動帶入目前房號，點擊 QR Code 可全螢幕放大投影。</p>
+          <button type="button" onclick="openQrZoomModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/70 text-amber-200 text-xs font-black transition active:scale-95">
+            🔍 放大 QR Code 投影
+          </button>
+        </div>
+      </div>
+
+      <!-- 學生規則與按鈕 -->
+      <div id="panel-student" class="space-y-3">
+        <div class="bg-slate-950/60 border border-amber-500/30 rounded-2xl p-3 text-xs text-amber-100/90 leading-relaxed">
+          <div class="font-black text-amber-300 mb-1">🔥 極速競速大富翁規則：</div>
+          <ul class="list-disc list-inside space-y-0.5">
+            <li><span class="text-yellow-300 font-black">免等對手回合</span>：只要自己動作結束就能立刻再擲骰子，答越快搶越多地產！</li>
+            <li><span class="text-emerald-300 font-black">擲骰前必答題</span>：答對 1 題立刻獲得 <span class="text-yellow-300 font-black">+1,000 元</span> 並擲骰前進；答錯不前進。</li>
+            <li><span class="text-amber-300 font-black">買地答題</span>：走到空地答對 1 題同樣 <span class="text-yellow-300 font-black">+1,000 元</span>，3 秒內答對享 <span class="text-emerald-300 font-black">7 折神速優惠</span>！</li>
+            <li>走到自己地產可答題蓋房（最高 3 棟 🏠，過路費倍增）；踩到別人地產<span class="text-sky-300 font-black">強制答題（答對付一半、答錯付兩倍）</span>。</li>
+            <li>倒數 <span class="text-rose-300 font-black">8 分鐘 (08:00)</span> 結束時，以「現金＋房地產＋房子」總資產排名勝負！</li>
+          </ul>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <button onclick="startOnlineMode()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950 font-black text-base shadow-lg active:scale-95 transition">
+            🌐 連線加入同房號（2~4人）
+          </button>
+          <button onclick="startAiMode()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:brightness-110 text-white font-black text-base border border-purple-300/60 shadow-lg active:scale-95 transition">
+            🤖 單機挑戰 3 位 AI 電腦
+          </button>
+        </div>
+      </div>
+
+      <!-- 老師模式按鈕 -->
+      <div id="panel-teacher" class="hidden space-y-3">
+        <div class="bg-slate-950/60 border border-sky-500/30 rounded-2xl p-3 text-xs text-sky-100/90 leading-relaxed">
+          <div class="font-black text-sky-300 mb-1">🖥️ 老師大螢幕監控模式：</div>
+          <p>進入後可即時監看班級房號內所有線上玩家的總資產、現金、答對題數與即時排名排行榜。</p>
+        </div>
+        <button onclick="startTeacherMonitor()" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white font-black text-base shadow-lg active:scale-95 transition">
+          🖥️ 啟動老師大螢幕監控
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       2. 主遊戲畫面（24格環狀棋盤 + 即時玩家資產欄）
+       ===================================================================== -->
+  <div id="game-screen" class="hidden min-h-screen flex flex-col p-2 md:p-3 max-w-6xl w-full mx-auto gap-2">
+    <!-- 頂部狀態條 -->
+    <div class="gold-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black">房號 <span id="hud-room">403</span></span>
+        <span id="hud-mode-badge" class="px-2.5 py-1 rounded-xl bg-indigo-900/80 border border-indigo-400/50 text-indigo-200 text-xs font-black">🤖 單機 AI 競速</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <div class="px-3.5 py-1 rounded-xl bg-slate-950 border border-rose-400/70 text-rose-300 font-black text-base md:text-lg tracking-widest">
+          ⏱️ <span id="timer-display">08:00</span>
+        </div>
+        <button onclick="returnToLobby()" class="px-3 py-1.5 rounded-xl bg-slate-800 border border-slate-600 text-slate-200 text-xs font-bold hover:bg-slate-700">
+          返回大廳
+        </button>
+      </div>
+    </div>
+
+    <!-- 玩家即時資產卡片列 -->
+    <div id="players-bar" class="grid grid-cols-2 lg:grid-cols-4 gap-2"></div>
+
+    <!-- 24格環狀台灣島嶼地圖（清新立體桌遊風格・可拖曳滑動＋縮放） -->
+    <div class="gold-panel rounded-3xl p-2 md:p-3 flex-1">
+      <div id="board-grid" class="taiwan-map-wrap w-full"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       3. 老師大螢幕監控畫面
+       ===================================================================== -->
+  <div id="teacher-screen" class="hidden min-h-screen p-4 md:p-6 max-w-5xl mx-auto space-y-4">
+    <div class="gold-panel rounded-3xl p-4 md:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-black text-amber-400 tracking-widest">🖥️ 老師大螢幕監控中心</div>
+        <h2 class="text-2xl md:text-3xl font-black text-white">房號 <span id="t-room-code" class="text-amber-300">403</span>・電路王大富翁即時資產榜</h2>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="t-conn-status" class="px-3 py-1 rounded-full bg-slate-900 border border-amber-400/50 text-amber-200 text-xs font-bold">🟡 連線中</span>
+        <button onclick="returnToLobby()" class="px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white text-xs font-black hover:bg-slate-700">返回大廳</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">線上玩家數</div>
+        <div id="t-stat-online" class="text-3xl font-black text-amber-300 mt-1">0</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">全班總答題數</div>
+        <div id="t-stat-answered" class="text-3xl font-black text-sky-300 mt-1">0</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">全班平均正確率</div>
+        <div id="t-stat-acc" class="text-3xl font-black text-emerald-300 mt-1">0%</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">最高總資產</div>
+        <div id="t-stat-top" class="text-2xl font-black text-yellow-300 mt-1">$0</div>
+      </div>
+    </div>
+
+    <div class="gold-panel rounded-2xl p-4">
+      <h3 class="text-lg font-black text-amber-300 mb-3">🏆 即時總資產排行榜</h3>
+      <div id="t-leaderboard" class="space-y-2 max-h-96 overflow-y-auto">
+        <div class="text-sm text-slate-400 text-center py-8">等待學生連線加入遊戲中...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       4. 行動決策彈窗（買地 / 蓋房 / 過路費強制答題 / 機會命運）
+       ===================================================================== -->
+  <div id="action-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
+    <div class="gold-panel rounded-3xl p-5 md:p-6 max-w-md w-full text-center space-y-4">
+      <div id="action-icon" class="text-5xl">🏠</div>
+      <h3 id="action-title" class="text-xl md:text-2xl font-black text-amber-300">行動通知</h3>
+      <p id="action-desc" class="text-sm md:text-base text-amber-100/90 leading-relaxed"></p>
+      <div id="action-buttons" class="flex flex-col gap-2 pt-1"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       5. 答題彈窗（44 題電路題庫 + 3 秒神速優惠計時）
+       ===================================================================== -->
+  <div id="quiz-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3">
+    <div class="gold-panel rounded-3xl p-5 md:p-6 max-w-xl w-full space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="quiz-label" class="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black">📚 答題挑戰</span>
+        <span id="quiz-timer" class="text-sm font-black text-emerald-300 px-3 py-1 rounded-full bg-slate-950 border border-emerald-500/40">⏱️ 0.0 秒</span>
+      </div>
+      <div id="quiz-subhint" class="text-xs text-amber-200/85 font-bold"></div>
+      <h3 id="quiz-question" class="text-lg md:text-xl font-black text-white leading-snug bg-slate-950/75 p-4 rounded-2xl border border-amber-500/30">
+        題目載入中...
+      </h3>
+      <div id="quiz-options" class="grid grid-cols-1 gap-2.5"></div>
+      <div id="quiz-feedback" class="hidden text-center text-sm font-black p-3 rounded-xl"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       6. 8 分鐘倒數結束總資產結算頒獎台
+       ===================================================================== -->
+  <div id="result-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="gold-panel rounded-3xl p-6 max-w-lg w-full text-center space-y-4">
+      <div class="text-5xl">🏆</div>
+      <h2 class="text-2xl md:text-3xl font-black text-amber-300">時間到！總資產結算</h2>
+      <p class="text-xs text-amber-100/80">總資產 = 現金 + 房地產價值 + 房子價值</p>
+      <div id="result-ranking" class="space-y-2 text-left"></div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="restartCurrentMode()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black hover:brightness-110">
+          🔄 再玩一場
+        </button>
+        <button onclick="returnToLobby()" class="flex-1 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white font-black hover:bg-slate-700">
+          🏠 返回大廳
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       7. QR Code 放大投影彈窗
+       ===================================================================== -->
+  <div id="qr-zoom-modal" onclick="if (event.target === this) closeQrZoomModal();" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="gold-panel rounded-3xl p-6 max-w-md w-full text-center space-y-4 relative">
+      <button type="button" onclick="closeQrZoomModal()" class="absolute top-3 right-3 px-3 py-1 rounded-full bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200 text-xs font-black transition">
+        關閉 ✕
+      </button>
+      <h2 id="qr-zoom-title" class="text-xl md:text-2xl font-black text-amber-300 pt-2">掃碼進入遊戲大廳</h2>
+      <div class="flex justify-center">
+        <div id="qr-zoom-container" class="bg-white p-4 rounded-2xl inline-block shadow-2xl"></div>
+      </div>
+      <p id="qr-zoom-url" class="text-xs text-amber-100/80 break-all bg-slate-950/70 border border-amber-500/30 rounded-xl px-3 py-2 font-mono"></p>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. 國小自然・電路單元 44 題完整題庫（每題含 q、options、ans）
+       ===================================================================== */
+    const QUIZ_BANK = [
+      { q: "連接電池、電線與燈泡形成完整迴路，使燈泡發亮的電路稱為？", options: ["斷路", "通路", "短路", "開路"], ans: 1 },
+      { q: "乾電池凸起的一端代表哪一個電極？", options: ["負極（－）", "正極（＋）", "中性極", "接地極"], ans: 1 },
+      { q: "乾電池平平的一端代表哪一個電極？", options: ["正極（＋）", "負極（－）", "無極性", "雙極"], ans: 1 },
+      { q: "小燈泡的哪兩個部位必須分別接上電線，才有機會形成通路？", options: ["玻璃罩與燈絲", "螺紋金屬體與底部接點", "塑膠套與金屬夾", "兩個玻璃罩"], ans: 1 },
+      { q: "把電線、電池和燈泡連接後，燈泡不會發亮，這時的電路稱為？", options: ["通路", "斷路", "串聯", "並聯"], ans: 1 },
+      { q: "如果燈泡不會亮，下列哪一項不是可能的檢查方向？", options: ["電池是否沒電", "電線是否鬆脫", "燈泡是否燒壞", "教室窗戶是否打開"], ans: 3 },
+      { q: "容易讓電流通過的物質，在自然課上稱為什麼？", options: ["導體", "絕緣體", "發光體", "磁性體"], ans: 0 },
+      { q: "不容易讓電流通過的物質，在自然課上稱為什麼？", options: ["導體", "絕緣體", "導電體", "金屬體"], ans: 1 },
+      { q: "下列哪一種物品屬於「電的導體」？", options: ["塑膠尺", "橡皮擦", "鐵釘", "木頭筷子"], ans: 2 },
+      { q: "下列哪一種物品屬於「電的絕緣體」？", options: ["迴紋針", "鋁罐", "銅片", "玻璃杯"], ans: 3 },
+      { q: "電線外面包覆一層塑膠皮的主要原因是什麼？", options: ["讓電線更漂亮", "防止觸電，起絕緣保護作用", "增加電流大小", "讓電線變重"], ans: 1 },
+      { q: "電線裡面通常使用哪一種金屬來導電？", options: ["銅", "塑膠", "橡膠", "木頭"], ans: 0 },
+      { q: "兩個以上的電池，將一個的正極接另一個的負極，這種接法稱為？", options: ["電池並聯", "電池串聯", "燈泡並聯", "短路"], ans: 1 },
+      { q: "兩個以上的電池，正極接正極、負極接負極，這種接法稱為？", options: ["電池並聯", "電池串聯", "燈泡串聯", "斷路"], ans: 0 },
+      { q: "燈泡數量不變時，「電池串聯」會讓燈泡的亮度如何變化？", options: ["變暗", "變亮", "完全不亮", "沒有變化"], ans: 1 },
+      { q: "燈泡數量不變時，「電池並聯」與單顆電池相比，燈泡亮度會？", options: ["變亮很多", "變得很暗", "亮度差不多", "立刻燒壞"], ans: 2 },
+      { q: "把兩個燈泡頭尾相接連在同一條電路上，這種接法稱為？", options: ["燈泡並聯", "燈泡串聯", "電池串聯", "開關並聯"], ans: 1 },
+      { q: "電池數量不變時，「燈泡串聯」會讓燈泡的亮度如何變化？", options: ["變暗", "變亮", "立刻爆炸", "沒有變化"], ans: 0 },
+      { q: "在「燈泡串聯」的電路中，如果其中一顆燈泡鬆脫或燒壞，另一顆燈泡會？", options: ["變得更亮", "繼續保持一樣亮", "跟著熄滅", "開始閃爍"], ans: 2 },
+      { q: "把兩個燈泡各自用電線並排連接到電池兩端，這種接法稱為？", options: ["燈泡並聯", "燈泡串聯", "電池並聯", "電池串聯"], ans: 0 },
+      { q: "在「燈泡並聯」的電路中，如果其中一顆燈泡壞掉，另一顆燈泡會？", options: ["跟著熄滅", "依然會發亮", "立刻燒壞", "變成紅色"], ans: 1 },
+      { q: "電池數量不變時，「燈泡並聯」的亮度與單顆燈泡相比？", options: ["差不多亮", "暗非常多", "完全不亮", "亮五倍"], ans: 0 },
+      { q: "家裡的電燈、電視、電風扇通常是採用哪一種連接方式？", options: ["串聯", "並聯", "斷路", "短路"], ans: 1 },
+      { q: "製作簡易「開關」時，必須使用哪種材料才能控制電路通與斷？", options: ["全部用塑膠", "導體搭配絕緣體", "全部用棉花", "全部用紙片"], ans: 1 },
+      { q: "當開關按下形成「通路」時，電燈會有什麼反應？", options: ["熄滅", "發亮", "變冷", "斷裂"], ans: 1 },
+      { q: "當開關打開形成「斷路」時，電燈會有什麼反應？", options: ["發亮", "熄滅", "變超亮", "發出聲音"], ans: 1 }
+    ];
+
+    // =========================================================================
+    // 玩家代表色、圖示與名稱
+    // =========================================================================
+    const AVATAR_NAMES = ["太陽金獅王", "藍海豚法師", "烈焰紅狐俠", "翠竹熊武者"];
+    let selectedAvatarIdx = 0;
+
+    // 切換登入大廳角色選擇
+    function selectLobbyAvatar(idx) {
+      const safeIdx = Math.max(0, Math.min(3, Number(idx) || 0));
+      selectedAvatarIdx = safeIdx;
+      const cards = document.querySelectorAll("#lobby-avatar-grid .avatar-select-card");
+      cards.forEach((card) => {
+        const cIdx = Number(card.getAttribute("data-avatar-idx"));
+        const badge = card.querySelector(".avatar-selected-badge");
+        const isSelected = cIdx === safeIdx;
+        if (isSelected) {
+          card.classList.remove("border-slate-700", "bg-slate-900/70");
+          card.classList.add("border-yellow-300", "bg-amber-500/20", "shadow-[0_0_16px_rgba(251,191,36,0.45)]");
+          if (badge) badge.classList.remove("hidden");
+        } else {
+          card.classList.remove("border-yellow-300", "bg-amber-500/20", "shadow-[0_0_16px_rgba(251,191,36,0.45)]");
+          card.classList.add("border-slate-700", "bg-slate-900/70");
+          if (badge) badge.classList.add("hidden");
+        }
+      });
+      const label = document.getElementById("selected-avatar-label");
+      if (label) label.textContent = `已選：${AVATAR_NAMES[safeIdx]}`;
+      if (typeof SFX !== "undefined" && SFX.click) SFX.click();
+    }
+
+    /* =====================================================================
+       2. 24 格環狀台灣 21 縣市棋盤資料（精準對應 1200x1400 台灣島嶼畫布百分比）
+       ===================================================================== */
+    const BOARD_TILES_TEMPLATE = [
+      { id: 0,  type: "start",    name: "起點",     icon: "🏁", color: "#f59e0b", row: 1, col: 1, x: 64, y: 12 },
+      { id: 1,  type: "property", name: "基隆市",   icon: "⚓", color: "#38bdf8", price: 600,  rent: 200, row: 1, col: 2, x: 73, y: 16 },
+      { id: 2,  type: "property", name: "臺北市",   icon: "🏙️", color: "#38bdf8", price: 1600, rent: 600, row: 1, col: 3, x: 58, y: 19 },
+      { id: 3,  type: "property", name: "新北市",   icon: "🌉", color: "#38bdf8", price: 1400, rent: 520, row: 1, col: 4, x: 47, y: 23 },
+      { id: 4,  type: "property", name: "桃園市",   icon: "✈️", color: "#38bdf8", price: 1300, rent: 480, row: 1, col: 5, x: 41, y: 28 },
+      { id: 5,  type: "property", name: "新竹市",   icon: "🌬️", color: "#38bdf8", price: 1100, rent: 400, row: 1, col: 6, x: 35, y: 34 },
+      { id: 6,  type: "property", name: "新竹縣",   icon: "🍵", color: "#10b981", price: 950,  rent: 350, row: 1, col: 7, x: 45, y: 37 },
+      { id: 7,  type: "property", name: "苗栗縣",   icon: "🍓", color: "#10b981", price: 850,  rent: 300, row: 2, col: 7, x: 34, y: 44 },
+      { id: 8,  type: "property", name: "臺中市",   icon: "🏞️", color: "#10b981", price: 1350, rent: 500, row: 3, col: 7, x: 30, y: 52 },
+      { id: 9,  type: "property", name: "彰化縣",   icon: "🌸", color: "#10b981", price: 900,  rent: 320, row: 4, col: 7, x: 25, y: 59 },
+      { id: 10, type: "property", name: "南投縣",   icon: "⛰️", color: "#10b981", price: 850,  rent: 300, row: 5, col: 7, x: 41, y: 59 },
+      { id: 11, type: "property", name: "雲林縣",   icon: "🌾", color: "#f97316", price: 800,  rent: 280, row: 6, col: 7, x: 22, y: 67 },
+      { id: 12, type: "chance",   name: "機會",     icon: "❓", color: "#fbbf24", row: 7, col: 7, x: 18, y: 74 },
+      { id: 13, type: "property", name: "嘉義市",   icon: "🚂", color: "#f97316", price: 900,  rent: 320, row: 7, col: 6, x: 31, y: 72 },
+      { id: 14, type: "property", name: "嘉義縣",   icon: "🌲", color: "#f97316", price: 850,  rent: 300, row: 7, col: 5, x: 41, y: 70 },
+      { id: 15, type: "property", name: "臺南市",   icon: "🏯", color: "#f97316", price: 1250, rent: 450, row: 7, col: 4, x: 24, y: 80 },
+      { id: 16, type: "property", name: "高雄市",   icon: "🚢", color: "#ec4899", price: 1350, rent: 500, row: 7, col: 3, x: 33, y: 86 },
+      { id: 17, type: "property", name: "屏東縣",   icon: "🏖️", color: "#ec4899", price: 1000, rent: 360, row: 7, col: 2, x: 44, y: 91 },
+      { id: 18, type: "fate",     name: "命運",     icon: "🎴", color: "#c084fc", row: 7, col: 1, x: 56, y: 84 },
+      { id: 19, type: "property", name: "臺東縣",   icon: "🎈", color: "#ec4899", price: 950,  rent: 350, row: 6, col: 1, x: 61, y: 71 },
+      { id: 20, type: "property", name: "花蓮縣",   icon: "🪨", color: "#ec4899", price: 1050, rent: 380, row: 5, col: 1, x: 67, y: 50 },
+      { id: 21, type: "property", name: "宜蘭縣",   icon: "♨️", color: "#facc15", price: 1000, rent: 360, row: 4, col: 1, x: 72, y: 28 },
+      { id: 22, type: "property", name: "澎湖縣",   icon: "🎆", color: "#facc15", price: 950,  rent: 350, row: 3, col: 1, x: 11, y: 61 },
+      { id: 23, type: "property", name: "金門縣",   icon: "🦁", color: "#facc15", price: 900,  rent: 320, row: 2, col: 1, x: 11, y: 28 }
+    ];
+
+    const PLAYER_COLORS = ["#f59e0b", "#38bdf8", "#f43f5e", "#10b981"];
+    const PLAYER_ICONS  = ["🦁", "🐬", "🦊", "🐼"];
+    const PLAYER_ROLE_NAMES = ["太陽金獅王", "藍海豚法師", "烈焰紅狐俠", "翠竹熊武者"];
+
+    /* =====================================================================
+       2.5 酷炫 2D/3D 向量 SVG 奇幻人物造型棋子
+       ===================================================================== */
+    function getPlayerAvatarSVG(index, color) {
+      const idx = ((index % 4) + 4) % 4;
+      if (idx === 0) {
+        // 太陽金獅王：黃金雄獅鎧甲、雙翼金羽頭盔、紅披風與黃金聖劍
+        return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+          <path d="M12,45 Q6,56 10,64 Q32,66 54,64 Q58,56 52,45 Z" fill="#991b1b" stroke="#f59e0b" stroke-width="1.5"/>
+          <circle cx="16" cy="46" r="6" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>
+          <circle cx="48" cy="46" r="6" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>
+          <rect x="20" y="44" width="24" height="22" rx="6" fill="#d97706" stroke="#f59e0b" stroke-width="1.5"/>
+          <polygon points="26,50 38,50 32,60" fill="#fef08a"/>
+          <circle cx="32" cy="54" r="3" fill="#ef4444"/>
+          <path d="M12,28 Q8,12 18,10 Q22,4 32,8 Q42,4 46,10 Q56,12 52,28 Q48,38 32,38 Q16,38 12,28 Z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>
+          <path d="M14,14 C10,6 20,4 22,12" fill="#d97706" stroke="#b45309"/>
+          <path d="M50,14 C54,6 44,4 42,12" fill="#d97706" stroke="#b45309"/>
+          <circle cx="32" cy="22" r="10" fill="#fef08a"/>
+          <polygon points="32,8 28,14 36,14" fill="#ef4444"/>
+          <circle cx="28" cy="21" r="2" fill="#000"/>
+          <circle cx="36" cy="21" r="2" fill="#000"/>
+          <polygon points="30,25 34,25 32,27" fill="#b45309"/>
+          <path d="M12,20 Q6,26 12,32" fill="#d97706" stroke="#b45309" stroke-width="1.5"/>
+          <path d="M52,20 Q58,26 52,32" fill="#d97706" stroke="#b45309" stroke-width="1.5"/>
+          <path d="M12,42 L6,24 L4,25 L10,44 Z" fill="#fbbf24" stroke="#b45309" stroke-width="1"/>
+          <circle cx="10" cy="43" r="2" fill="#ef4444"/>
+        </svg>`;
+      } else if (idx === 1) {
+        // 藍海豚法師：海豚巫師帽、海藍法袍與發光水之三叉戟
+        return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+          <path d="M14,46 L50,46 L48,64 L16,64 Z" fill="#1e3a8a" stroke="#38bdf8" stroke-width="1.5"/>
+          <path d="M22,46 L32,56 L42,46" fill="none" stroke="#fef08a" stroke-width="2"/>
+          <circle cx="32" cy="56" r="2.5" fill="#38bdf8"/>
+          <rect x="11" y="46" width="6" height="12" rx="2" fill="#1d4ed8" stroke="#38bdf8"/>
+          <rect x="47" y="46" width="6" height="12" rx="2" fill="#1d4ed8" stroke="#38bdf8"/>
+          <line x1="49" y1="28" x2="49" y2="60" stroke="#38bdf8" stroke-width="2"/>
+          <path d="M44,28 Q49,20 54,28 M49,20 L49,27" fill="none" stroke="#67e8f9" stroke-width="2"/>
+          <circle cx="49" cy="20" r="2" fill="#fff"/>
+          <circle cx="32" cy="30" r="11" fill="#fbcfe8"/>
+          <circle cx="28" cy="29" r="2" fill="#000"/>
+          <circle cx="36" cy="29" r="2" fill="#000"/>
+          <path d="M12,23 Q16,8 32,4 Q48,8 52,23 Q32,24 12,23 Z" fill="#1e40af" stroke="#38bdf8" stroke-width="1.5"/>
+          <path d="M32,4 Q42,2 44,8 Q34,10 32,4 Z" fill="#0284c7"/>
+          <polygon points="32,12 34,16 30,16" fill="#fbbf24"/>
+          <path d="M24,40 Q32,44 40,40" stroke="#38bdf8" stroke-width="2" fill="none"/>
+        </svg>`;
+      } else if (idx === 2) {
+        // 烈焰紅狐俠：紅狐兜帽、狐狸耳朵、蓬鬆尾巴與燃燒短刃
+        return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+          <path d="M12,45 Q4,56 10,64 Q32,66 54,64 Q60,56 52,45 Z" fill="#b91c1c" stroke="#f43f5e" stroke-width="1.5"/>
+          <rect x="18" y="44" width="28" height="20" rx="5" fill="#7f1d1d" stroke="#f43f5e" stroke-width="1.5"/>
+          <line x1="24" y1="50" x2="40" y2="58" stroke="#fbbf24" stroke-width="2"/>
+          <path d="M44,52 Q58,44 56,58 Q46,65 42,56 Z" fill="#ea580c" stroke="#f43f5e" stroke-width="1.5"/>
+          <path d="M51,52 Q58,46 56,55" fill="#fef08a"/>
+          <path d="M14,24 C14,10 50,10 50,24 C50,36 14,36 14,24 Z" fill="#dc2626" stroke="#f43f5e" stroke-width="1.5"/>
+          <polygon points="15,16 6,4 20,12" fill="#ea580c" stroke="#b91c1c"/>
+          <polygon points="49,16 58,4 44,12" fill="#ea580c" stroke="#b91c1c"/>
+          <polygon points="12,12 9,7 16,11" fill="#fef08a"/>
+          <polygon points="52,12 55,7 48,11" fill="#fef08a"/>
+          <circle cx="32" cy="27" r="9" fill="#ffedd5"/>
+          <circle cx="28" cy="26" r="2" fill="#000"/>
+          <circle cx="36" cy="26" r="2" fill="#000"/>
+          <polygon points="31,29 33,29 32,31" fill="#ea580c"/>
+          <path d="M22,30 Q32,36 42,30" stroke="#f43f5e" stroke-width="1" fill="none"/>
+          <path d="M14,48 L4,40 L6,38 L14,45 Z" fill="#f97316" stroke="#f43f5e" stroke-width="1"/>
+          <circle cx="5" cy="39" r="1.5" fill="#fde047"/>
+        </svg>`;
+      }
+      // 翠竹熊武者：翡翠武道服、竹葉頭帶與翠竹法杖
+      return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+        <path d="M16,46 L48,46 L46,65 L18,65 Z" fill="#065f46" stroke="#10b981" stroke-width="1.5"/>
+        <rect x="22" y="46" width="20" height="19" rx="3" fill="#047857" stroke="#34d399"/>
+        <line x1="22" y1="54" x2="42" y2="54" stroke="#facc15" stroke-width="2"/>
+        <circle cx="14" cy="52" r="5" fill="#111827" stroke="#10b981"/>
+        <circle cx="50" cy="52" r="5" fill="#111827" stroke="#10b981"/>
+        <line x1="13" y1="36" x2="13" y2="62" stroke="#4ade80" stroke-width="2.5"/>
+        <circle cx="13" cy="36" r="1.5" fill="#34d399"/>
+        <circle cx="32" cy="25" r="13" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+        <circle cx="20" cy="14" r="5" fill="#111827"/>
+        <circle cx="44" cy="14" r="5" fill="#111827"/>
+        <ellipse cx="26" cy="23" rx="4" ry="5" fill="#111827"/>
+        <ellipse cx="38" cy="23" rx="4" ry="5" fill="#111827"/>
+        <circle cx="26" cy="23" r="1.5" fill="#fff"/>
+        <circle cx="38" cy="23" r="1.5" fill="#fff"/>
+        <ellipse cx="32" cy="27" rx="2" ry="1.2" fill="#111827"/>
+        <path d="M18,17 Q32,14 46,17" stroke="#10b981" stroke-width="3" fill="none"/>
+        <polygon points="18,15 13,11 15,17" fill="#34d399"/>
+        <polygon points="46,15 51,11 49,17" fill="#34d399"/>
+      </svg>`;
+    }
+
+    function renderLobbyRoster() {
+      const box = document.getElementById("lobby-roster");
+      if (!box) return;
+      const borderCls = ["border-amber-500/40", "border-sky-500/40", "border-rose-500/40", "border-emerald-500/40"];
+      const textCls = ["text-amber-300", "text-sky-300", "text-rose-300", "text-emerald-300"];
+      box.innerHTML = PLAYER_ROLE_NAMES.map((roleName, i) => `
+        <div class="bg-slate-900/80 p-2 rounded-xl border ${borderCls[i]} flex flex-col items-center">
+          <div class="token-wrapper" style="animation-delay:${i * 0.25}s;">
+            ${getPlayerAvatarSVG(i, PLAYER_COLORS[i])}
+            <div class="token-base" style="--glow-color:${PLAYER_COLORS[i]};"></div>
+          </div>
+          <div class="font-black ${textCls[i]} mt-1 leading-tight">${roleName}</div>
+          <div class="text-[9px] text-slate-400">玩家 ${i + 1}</div>
+        </div>
+      `).join("");
+    }
+
+    /* =====================================================================
+       3. Web Audio 合成音效
+       ===================================================================== */
+    let audioCtx = null;
+    let isMuted = false;
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }
+    function playTone(freq, dur = 0.12, type = "triangle", vol = 0.12, delay = 0) {
+      if (isMuted) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime + delay);
+      osc.stop(audioCtx.currentTime + delay + dur);
+    }
+    const SFX = {
+      dice: () => { playTone(320, 0.06, "square", 0.07); playTone(480, 0.06, "square", 0.07, 0.06); playTone(640, 0.08, "triangle", 0.09, 0.12); },
+      step: () => { playTone(520, 0.05, "sine", 0.06); },
+      correct: () => { playTone(523, 0.11, "triangle", 0.12); playTone(659, 0.11, "triangle", 0.12, 0.08); playTone(784, 0.16, "triangle", 0.14, 0.16); },
+      wrong: () => { playTone(220, 0.16, "sawtooth", 0.11); playTone(165, 0.22, "sawtooth", 0.11, 0.11); },
+      cash: () => { playTone(880, 0.08, "sine", 0.11); playTone(1174, 0.14, "sine", 0.13, 0.07); },
+      win: () => { [523, 659, 784, 1046].forEach((f, i) => playTone(f, 0.22, "triangle", 0.13, i * 0.1)); }
+    };
+    function toggleMute() {
+      isMuted = !isMuted;
+      document.getElementById("btn-mute").innerText = isMuted ? "🔇 已靜音" : "🔊 音效開";
+    }
+
+    /* =====================================================================
+       4. 全域遊戲狀態與 MQTT 連線（含沙盒預覽安全保護）
+       ===================================================================== */
+    const GAME_DURATION_SEC = 8 * 60; // 8 分鐘
+    let mqttClient = null;
+    let isConnected = false;
+    let roomCode = "";
+    let myId = "p_" + Math.random().toString(36).slice(2, 8);
+    let myName = "小勇者";
+    let currentRole = "student";
+    let gameMode = "ai"; // "ai" | "online"
+    let tiles = [];
+    let players = [];
+    let myBusy = false;
+    let gameEnded = false;
+    let timeRemaining = GAME_DURATION_SEC;
+    let gameTimerInterval = null;
+    let aiIntervals = [];
+    let quizTimerInterval = null;
+    let quizStartTime = 0;
+    let pendingQuiz = null;
+    let lastDice = 1;
+    let battleLog = "🎉 極速競速開始！免等對手，快答題擲骰搶好地！";
+    const teacherPlayers = {};
+
+    // 可滑動、縮放台灣地圖視角狀態（重繪時保留不跳回）
+    const mapState = {
+      initialized: false,
+      panX: 0,
+      panY: 0,
+      scale: 0.55,
+      minScale: 0.35,
+      maxScale: 2.2,
+      dragging: false,
+      startX: 0,
+      startY: 0,
+      originX: 0,
+      originY: 0,
+      bound: false
+    };
+
+    function applyMapTransform() {
+      const stage = document.getElementById("map-stage");
+      if (!stage) return;
+      stage.style.transform = `translate(${mapState.panX}px, ${mapState.panY}px) scale(${mapState.scale})`;
+    }
+
+    function resetMapView() {
+      const viewport = document.getElementById("board-grid");
+      if (!viewport) return;
+      const vw = viewport.clientWidth || 800;
+      const vh = viewport.clientHeight || 560;
+      const fitScale = Math.min(vw / 1200, vh / 1400) * 0.96;
+      mapState.scale = Math.max(mapState.minScale, Math.min(mapState.maxScale, fitScale));
+      mapState.panX = (vw - 1200 * mapState.scale) / 2;
+      mapState.panY = (vh - 1400 * mapState.scale) / 2;
+      mapState.initialized = true;
+      applyMapTransform();
+    }
+
+    function zoomMapBy(factor, clientX, clientY) {
+      const viewport = document.getElementById("board-grid");
+      if (!viewport) return;
+      const rect = viewport.getBoundingClientRect();
+      const cx = (clientX !== undefined ? clientX - rect.left : rect.width / 2);
+      const cy = (clientY !== undefined ? clientY - rect.top : rect.height / 2);
+      const oldScale = mapState.scale;
+      const newScale = Math.max(mapState.minScale, Math.min(mapState.maxScale, oldScale * factor));
+      const worldX = (cx - mapState.panX) / oldScale;
+      const worldY = (cy - mapState.panY) / oldScale;
+      mapState.scale = newScale;
+      mapState.panX = cx - worldX * newScale;
+      mapState.panY = cy - worldY * newScale;
+      applyMapTransform();
+    }
+
+    function bindMapInteractions(viewport) {
+      if (!viewport || mapState.bound) return;
+      mapState.bound = true;
+
+      viewport.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button") || e.target.closest(".map-center-panel")) return;
+        mapState.dragging = true;
+        mapState.startX = e.clientX;
+        mapState.startY = e.clientY;
+        mapState.originX = mapState.panX;
+        mapState.originY = mapState.panY;
+        viewport.classList.add("is-dragging");
+        try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+
+      viewport.addEventListener("pointermove", (e) => {
+        if (!mapState.dragging) return;
+        mapState.panX = mapState.originX + (e.clientX - mapState.startX);
+        mapState.panY = mapState.originY + (e.clientY - mapState.startY);
+        applyMapTransform();
+      });
+
+      const endDrag = (e) => {
+        if (!mapState.dragging) return;
+        mapState.dragging = false;
+        viewport.classList.remove("is-dragging");
+        try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+      };
+      viewport.addEventListener("pointerup", endDrag);
+      viewport.addEventListener("pointercancel", endDrag);
+
+      viewport.addEventListener("wheel", (e) => {
+        if (e.target.closest(".map-center-panel")) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        zoomMapBy(factor, e.clientX, e.clientY);
+      }, { passive: false });
+    }
+
+    function updateConnBadge(text, cls = "text-amber-200") {
+      ["global-conn-badge", "t-conn-status"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.innerText = text;
+          el.className = el.className.replace(/text-\w+-\d+/g, "") + " " + cls;
+        }
+      });
+    }
+
+    function initMqtt(room, onReady) {
+      roomCode = (room || "").trim();
+      if (!roomCode) {
+        isConnected = false;
+        updateConnBadge("🟡 單機離線模式", "text-amber-300");
+        if (onReady) onReady();
+        return;
+      }
+      if (isSandboxPreview()) {
+        isConnected = false;
+        updateConnBadge("🟡 預覽單機模式", "text-amber-300");
+        if (onReady) onReady();
+        return;
+      }
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (e) {}
+        mqttClient = null;
+      }
+      updateConnBadge("🟡 連線中...", "text-amber-200");
+      try {
+        const client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+          clientId: "hm_" + myId + "_" + Math.floor(Math.random() * 999),
+          reconnectPeriod: 2500,
+          clean: true
+        });
+        mqttClient = client;
+        client.on("connect", () => {
+          isConnected = true;
+          updateConnBadge("🟢 已連線房號 " + roomCode, "text-emerald-300");
+          client.subscribe(`health_monopoly/${roomCode}/#`);
+          if (onReady) onReady();
+        });
+        client.on("offline", () => {
+          isConnected = false;
+          updateConnBadge("🟡 重新連線中...", "text-amber-300");
+        });
+        client.on("message", (topic, payload) => {
+          try {
+            handleMqttMessage(topic, JSON.parse(payload.toString()));
+          } catch (e) {}
+        });
+      } catch (err) {
+        isConnected = false;
+        updateConnBadge("🟡 離線單機模式", "text-amber-300");
+        if (onReady) onReady();
+      }
+    }
+
+    function broadcastGameAction(payload) {
+      if (gameMode === "online" && mqttClient && isConnected) {
+        mqttClient.publish(`health_monopoly/${roomCode}/action`, JSON.stringify({ ...payload, senderId: myId }));
+      }
+      sendTeacherHeartbeat();
+    }
+
+    function sendTeacherHeartbeat() {
+      if (!mqttClient || !isConnected || currentRole !== "student") return;
+      const me = players.find(p => p.id === myId);
+      if (!me) return;
+      mqttClient.publish(`health_monopoly/${roomCode}/teacher`, JSON.stringify({
+        id: me.id, name: me.name, cash: me.cash, netWorth: calcNetWorth(me),
+        correct: me.correct, wrong: me.wrong, lastSeen: Date.now()
+      }));
+    }
+
+    function handleMqttMessage(topic, msg) {
+      const base = `health_monopoly/${roomCode}/`;
+      if (topic === base + "teacher") {
+        teacherPlayers[msg.id] = { ...msg, lastSeen: Date.now() };
+        if (currentRole === "teacher") renderTeacherDashboard();
+        return;
+      }
+      if (topic === base + "action" && gameMode === "online" && !gameEnded) {
+        if (msg.senderId === myId) return;
+        applyRemoteAction(msg);
+      }
+    }
+
+    function applyRemoteAction(msg) {
+      if (msg.type === "join") {
+        if (!players.find(p => p.id === msg.player.id) && players.length < 4) {
+          const idx = players.length;
+          players.push({
+            ...msg.player,
+            avatarIdx: idx % 4,
+            color: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+            icon: PLAYER_ICONS[idx % PLAYER_ICONS.length],
+            isAI: false
+          });
+          setLog(`👋 ${msg.player.name} 加入了戰局！`);
+          renderAll();
+        }
+      } else if (msg.type === "move") {
+        const p = players.find(x => x.id === msg.id);
+        if (p) { p.pos = msg.pos; p.cash = msg.cash; p.correct = msg.correct; renderAll(); }
+      } else if (msg.type === "buy") {
+        const p = players.find(x => x.id === msg.id);
+        const t = tiles[msg.tileId];
+        if (p && t) { t.ownerId = p.id; t.houses = 0; p.cash = msg.cash; setLog(`🏠 ${p.name} 買下了「${t.name}」！`); renderAll(); }
+      } else if (msg.type === "upgrade") {
+        const p = players.find(x => x.id === msg.id);
+        const t = tiles[msg.tileId];
+        if (p && t) { t.houses = msg.houses; p.cash = msg.cash; setLog(`🏗️ ${p.name} 升級了「${t.name}」(${t.houses}棟)！`); renderAll(); }
+      } else if (msg.type === "rent") {
+        const from = players.find(x => x.id === msg.fromId);
+        const to = players.find(x => x.id === msg.toId);
+        if (from && to) {
+          from.cash -= msg.amount;
+          to.cash += msg.amount;
+          setLog(`💸 ${from.name} 支付過路費 $${msg.amount} 給 ${to.name}！`);
+          renderAll();
+        }
+      }
+    }
+
+    /* =====================================================================
+       5. 大廳切換與啟動遊戲
+       ===================================================================== */
+    function switchLobbyTab(role) {
+      currentRole = role;
+      const isStu = role === "student";
+      document.getElementById("tab-student").className = isStu
+        ? "py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow"
+        : "py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition";
+      document.getElementById("tab-teacher").className = !isStu
+        ? "py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow"
+        : "py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition";
+      document.getElementById("panel-student").classList.toggle("hidden", !isStu);
+      document.getElementById("panel-teacher").classList.toggle("hidden", isStu);
+      document.getElementById("student-name-group").classList.toggle("hidden", !isStu);
+    }
+
+    function showScreen(id) {
+      ["lobby-screen", "game-screen", "teacher-screen"].forEach(s => document.getElementById(s).classList.add("hidden"));
+      document.getElementById(id).classList.remove("hidden");
+    }
+
+    function resetBoardAndState(mode) {
+      gameMode = mode;
+      players = [];
+      tileOwners = new Array(TILES.length).fill(null);
+      tileHouses = new Array(TILES.length).fill(0);
+      currentTurnIdx = 0;
+      timeLeftSec = 480;
+      isGameOver = false;
+      isAnimating = false;
+
+      const myName = (document.getElementById("input-name")?.value || "").trim() || "勇者小電";
+      const myIdx = Math.max(0, Math.min(3, Number(selectedAvatarIdx) || 0));
+
+      // 玩家自己使用所選角色
+      players.push({
+        id: myId,
+        name: myName,
+        isAI: false,
+        avatarIdx: myIdx,
+        color: PLAYER_COLORS[myIdx],
+        icon: PLAYER_ICONS[myIdx],
+        pos: 0,
+        cash: 1500,
+        skipTurns: 0,
+        correctCount: 0,
+        wrongCount: 0
+      });
+
+      if (mode === "ai") {
+        // 單機 AI 模式自動分配其餘 3 個未被選中的角色，確保 4 位角色外觀完全不同
+        const aiNames = ["閃電阿光(AI)", "絕緣小安(AI)", "串聯達人(AI)"];
+        const remainingAvatars = [0, 1, 2, 3].filter(i => i !== myIdx);
+        remainingAvatars.forEach((aIdx, i) => {
+          players.push({
+            id: `ai_${i}`,
+            name: aiNames[i],
+            isAI: true,
+            avatarIdx: aIdx,
+            color: PLAYER_COLORS[aIdx],
+            icon: PLAYER_ICONS[aIdx],
+            pos: 0,
+            cash: 1500,
+            skipTurns: 0,
+            correctCount: 0,
+            wrongCount: 0
+          });
+        });
+      }
+    }
+
+    function startOnlineMode() {
+      const input = document.getElementById("input-room");
+      const rawRoom = (input?.value || "").trim();
+      if (!rawRoom) {
+        setLog("⚠️ 請先輸入房間號碼，或點擊「🎲 創房」建立新房間喔！");
+        if (input) input.focus();
+        return;
+      }
+      ensureAudio();
+      myName = (document.getElementById("input-name")?.value || "").trim() || "小勇者";
+      currentRole = "student";
+      gameMode = "online";
+      roomCode = rawRoom;
+      gameEnded = false;
+      myBusy = false;
+      timeRemaining = GAME_DURATION_SEC;
+      tiles = BOARD_TILES_TEMPLATE.map(t => ({ ...t, ownerId: null, houses: 0 }));
+      resetBoardAndState("online");
+      document.getElementById("hud-room").innerText = roomCode;
+      document.getElementById("hud-mode-badge").innerText = "🌐 連線競速模式";
+      showScreen("game-screen");
+      renderAll();
+      startCountdownTimer();
+      initMqtt(roomCode, () => {
+        broadcastJoin();
+      });
+    }
+
+    function startAiMode() {
+      ensureAudio();
+      myName = (document.getElementById("input-name")?.value || "").trim() || "小勇者";
+      currentRole = "student";
+      gameMode = "ai";
+      roomCode = (document.getElementById("input-room")?.value || "").trim() || "單機";
+      gameEnded = false;
+      myBusy = false;
+      timeRemaining = GAME_DURATION_SEC;
+      tiles = BOARD_TILES_TEMPLATE.map(t => ({ ...t, ownerId: null, houses: 0 }));
+      resetBoardAndState("ai");
+      document.getElementById("hud-room").innerText = roomCode;
+      document.getElementById("hud-mode-badge").innerText = "🤖 單機 AI 競速";
+      showScreen("game-screen");
+      renderAll();
+      startCountdownTimer();
+      startAiSpeedLoop();
+    }
+
+    function startTeacherMonitor() {
+      const input = document.getElementById("input-room");
+      const rawRoom = (input?.value || "").trim() || "403";
+      currentRole = "teacher";
+      roomCode = rawRoom;
+      document.getElementById("t-room-code").innerText = roomCode;
+      showScreen("teacher-screen");
+      initMqtt(roomCode, () => {});
+    }
+
+    function restartCurrentMode() {
+      document.getElementById("result-modal").classList.add("hidden");
+      if (gameMode === "online") {
+        startOnlineMode();
+      } else {
+        startAiMode();
+      }
+    }
+
+    function sendMqttAction(payload) {
+      broadcastGameAction(payload);
+    }
+
+    function broadcastJoin() {
+      const me = players.find(p => p.id === myId);
+      if (!me) return;
+      sendMqttAction({
+        type: "join",
+        player: {
+          id: me.id,
+          name: me.name,
+          avatarIdx: me.avatarIdx,
+          color: me.color,
+          icon: me.icon,
+          pos: me.pos,
+          cash: me.cash,
+          correct: me.correct || 0,
+          wrong: me.wrong || 0
+        }
+      });
+    }
+
+    function returnToLobby() {
+      stopAllLoops();
+      closeActionModal();
+      closeQuizModal();
+      document.getElementById("result-modal").classList.add("hidden");
+      showScreen("lobby-screen");
+    }
+
+    function stopAllLoops() {
+      if (gameTimerInterval) { clearInterval(gameTimerInterval); gameTimerInterval = null; }
+      aiIntervals.forEach(t => clearInterval(t));
+      aiIntervals = [];
+    }
+
+    /* =====================================================================
+       6. 8 分鐘倒數與總資產計算
+       ===================================================================== */
+    function startCountdownTimer() {
+      updateTimerDisplay();
+      gameTimerInterval = setInterval(() => {
+        if (gameEnded) return;
+        timeRemaining--;
+        updateTimerDisplay();
+        if (timeRemaining <= 0) {
+          finishGameAndRank();
+        }
+      }, 1000);
+    }
+
+    function updateTimerDisplay() {
+      const m = String(Math.floor(Math.max(0, timeRemaining) / 60)).padStart(2, "0");
+      const s = String(Math.max(0, timeRemaining) % 60).padStart(2, "0");
+      const el = document.getElementById("timer-display");
+      if (el) el.innerText = `${m}:${s}`;
+    }
+
+    function calcNetWorth(player) {
+      let propVal = 0;
+      tiles.forEach(t => {
+        if (t.ownerId === player.id && t.type === "property") {
+          propVal += t.price + t.houses * Math.floor(t.price * 0.5);
+        }
+      });
+      return player.cash + propVal;
+    }
+
+    function finishGameAndRank() {
+      gameEnded = true;
+      stopAllLoops();
+      closeActionModal();
+      closeQuizModal();
+      SFX.win();
+
+      const ranked = [...players].sort((a, b) => calcNetWorth(b) - calcNetWorth(a));
+      const medals = ["🥇", "🥈", "🥉", "4️⃣"];
+      document.getElementById("result-ranking").innerHTML = ranked.map((p, idx) => `
+        <div class="flex items-center justify-between bg-slate-950/85 border border-amber-500/40 rounded-2xl px-3.5 py-2.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xl">${medals[idx] || "•"}</span>
+            <div class="token-avatar-bar">${getPlayerAvatarSVG(p.avatarIdx ?? 0, p.color)}</div>
+            <div>
+              <div class="font-black text-white text-sm">${p.name}</div>
+              <div class="text-[11px] text-amber-200/70">現金 $${p.cash} ・ 答對 ${p.correct} 題</div>
+            </div>
+          </div>
+          <div class="text-right">
+            <div class="text-[10px] text-amber-300 font-bold">總資產</div>
+            <div class="text-lg font-black text-emerald-300">$${calcNetWorth(p)}</div>
+          </div>
+        </div>
+      `).join("");
+      document.getElementById("result-modal").classList.remove("hidden");
+    }
+
+    /* =====================================================================
+       7. 渲染棋盤與玩家欄（清新立體台灣桌遊地圖 + 圓形立體棋格徽章）
+       ===================================================================== */
+    function setLog(msg) {
+      battleLog = msg;
+      const el = document.getElementById("center-log");
+      if (el) el.innerText = msg;
+    }
+
+    function spawnFloatText(text, color = "#fde047") {
+      const div = document.createElement("div");
+      div.className = "float-pop text-xl md:text-2xl";
+      div.style.color = color;
+      div.style.left = "50%";
+      div.style.top = "45%";
+      div.innerText = text;
+      document.body.appendChild(div);
+      setTimeout(() => div.remove(), 1150);
+    }
+
+    function renderAll() {
+      renderPlayersBar();
+      renderBoard();
+    }
+
+    function renderPlayersBar() {
+      const bar = document.getElementById("players-bar");
+      if (!bar) return;
+      bar.innerHTML = players.map((p, idx) => {
+        const nw = calcNetWorth(p);
+        const aIdx = p.avatarIdx ?? idx;
+        return `
+          <div class="gold-panel rounded-2xl px-3 py-2 flex items-center justify-between gap-2" style="border-color:${p.color};">
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="token-avatar-bar shrink-0">${getPlayerAvatarSVG(aIdx, p.color)}</div>
+              <div class="min-w-0">
+                <div class="text-xs md:text-sm font-black text-white truncate">${p.name}${p.id === myId ? " (你)" : ""}</div>
+                <div class="text-[10px] text-amber-200/80">現金 <b class="text-yellow-300">$${p.cash}</b> ・ ✅${p.correct}</div>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-[9px] text-slate-300">總資產</div>
+              <div class="text-xs md:text-sm font-black text-emerald-300">$${nw}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderBoard() {
+      const grid = document.getElementById("board-grid");
+      if (!grid) return;
+      bindMapInteractions(grid);
+
+      if (!mapState.initialized) {
+        resetMapView();
+      }
+
+      grid.innerHTML = "";
+
+      const stage = document.createElement("div");
+      stage.id = "map-stage";
+      stage.className = "map-stage";
+
+      const trackPoints = tiles.map(t => `${t.x * 12},${t.y * 14}`).join(" ");
+      const svgBg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svgBg.setAttribute("viewBox", "0 0 1200 1400");
+      svgBg.classList.add("taiwan-svg-layer");
+      svgBg.innerHTML = `
+        <defs>
+          <radialGradient id="oceanLight" cx="48%" cy="46%" r="58%">
+            <stop offset="0%" stop-color="#67e8f9" stop-opacity="0.65"/>
+            <stop offset="55%" stop-color="#38bdf8" stop-opacity="0.25"/>
+            <stop offset="100%" stop-color="#0369a1" stop-opacity="0"/>
+          </radialGradient>
+          <linearGradient id="taiwanBright" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#fef08a"/>
+            <stop offset="45%" stop-color="#bef264"/>
+            <stop offset="100%" stop-color="#4ade80"/>
+          </linearGradient>
+          <linearGradient id="ridgeGreen" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#22c55e"/>
+            <stop offset="100%" stop-color="#15803d"/>
+          </linearGradient>
+          <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+            <feDropShadow dx="0" dy="14" stdDeviation="12" flood-color="#0369a1" flood-opacity="0.35"/>
+          </filter>
+        </defs>
+
+        <!-- 海洋漸層與柔和白雲 -->
+        <rect x="0" y="0" width="1200" height="1400" fill="url(#oceanLight)"/>
+        <g fill="#ffffff" opacity="0.72">
+          <ellipse cx="920" cy="240" rx="75" ry="28"/>
+          <ellipse cx="960" cy="222" rx="48" ry="24"/>
+          <ellipse cx="180" cy="1120" rx="88" ry="30"/>
+          <ellipse cx="140" cy="1102" rx="52" ry="24"/>
+          <ellipse cx="980" cy="960" rx="92" ry="32"/>
+          <ellipse cx="1025" cy="942" rx="55" ry="25"/>
+        </g>
+
+        <!-- 左上角 臺灣 TAIWAN・FORMOSA 標誌 -->
+        <g transform="translate(80, 90)">
+          <text x="0" y="54" fill="#fb923c" stroke="#7c2d12" stroke-width="8" paint-order="stroke" font-size="68" font-weight="900">臺灣</text>
+          <text x="4" y="88" fill="#ffffff" stroke="#0369a1" stroke-width="4" paint-order="stroke" font-size="22" font-weight="900" letter-spacing="2">TAIWAN · FORMOSA</text>
+        </g>
+
+        <!-- 北回歸線虛線 -->
+        <line x1="120" y1="735" x2="1080" y2="735" stroke="#ef4444" stroke-width="3.5" stroke-dasharray="12 10" opacity="0.78"/>
+        <text x="155" y="720" fill="#ffffff" stroke="#0369a1" stroke-width="4" paint-order="stroke" font-size="20" font-weight="900">北回歸線</text>
+
+        <!-- 金門離島 -->
+        <g filter="url(#softShadow)">
+          <path d="M90,370 C118,348 168,354 184,382 C194,404 156,422 118,414 C86,408 74,388 90,370 Z"
+                fill="url(#taiwanBright)" stroke="#ffffff" stroke-width="10"/>
+          <text x="134" y="454" fill="#ffffff" stroke="#0369a1" stroke-width="4" paint-order="stroke" font-size="22" font-weight="900" text-anchor="middle">金門</text>
+        </g>
+
+        <!-- 澎湖群島 -->
+        <g filter="url(#softShadow)">
+          <path d="M108,828 C142,810 182,832 174,868 C166,902 122,912 98,886 C86,866 90,840 108,828 Z"
+                fill="url(#taiwanBright)" stroke="#ffffff" stroke-width="10"/>
+          <circle cx="192" cy="818" r="14" fill="url(#taiwanBright)" stroke="#ffffff" stroke-width="6"/>
+          <text x="134" y="968" fill="#ffffff" stroke="#0369a1" stroke-width="4" paint-order="stroke" font-size="22" font-weight="900" text-anchor="middle">澎湖</text>
+        </g>
+
+        <!-- 台灣本島（白色沙灘外框 + 亮黃綠低多邊形陸地） -->
+        <g filter="url(#softShadow)">
+          <path d="M768,146 C858,176 906,274 878,390 C852,494 828,622 798,764 C768,906 720,1054 646,1184 C586,1288 518,1338 456,1308 C398,1280 356,1184 302,1084 C248,984 206,878 214,752 C224,616 286,512 362,402 C438,292 532,202 628,162 C692,136 732,134 768,146 Z"
+                fill="#ecfeff" stroke="#ffffff" stroke-width="26"/>
+          <path d="M768,146 C858,176 906,274 878,390 C852,494 828,622 798,764 C768,906 720,1054 646,1184 C586,1288 518,1338 456,1308 C398,1280 356,1184 302,1084 C248,984 206,878 214,752 C224,616 286,512 362,402 C438,292 532,202 628,162 C692,136 732,134 768,146 Z"
+                fill="url(#taiwanBright)" stroke="#fef9c3" stroke-width="10"/>
+
+          <!-- 中央山脈立體三角稜線與小樹 -->
+          <polygon points="680,290 610,490 735,510" fill="url(#ridgeGreen)" opacity="0.88"/>
+          <polygon points="650,430 550,690 720,710" fill="#16a34a" opacity="0.9"/>
+          <polygon points="615,610 510,890 680,910" fill="url(#ridgeGreen)" opacity="0.88"/>
+          <polygon points="565,810 475,1080 620,1060" fill="#15803d" opacity="0.82"/>
+          <g fill="#166534">
+            <polygon points="640,360 626,392 654,392"/>
+            <polygon points="595,520 578,560 612,560"/>
+            <polygon points="670,565 654,600 686,600"/>
+            <polygon points="560,720 544,758 576,758"/>
+            <polygon points="618,780 600,822 636,822"/>
+            <polygon points="535,920 518,960 552,960"/>
+          </g>
+        </g>
+
+        <!-- 白色環島公路軌道 -->
+        <polygon points="${trackPoints}" fill="none" stroke="#d97706" stroke-width="24" stroke-linejoin="round" opacity="0.45"/>
+        <polygon points="${trackPoints}" fill="none" stroke="#fffbeb" stroke-width="16" stroke-linejoin="round"/>
+
+        <!-- 台北 101 小地標裝飾 -->
+        <g transform="translate(718, 225)">
+          <rect x="-12" y="20" width="24" height="58" fill="#0d9488" stroke="#ffffff" stroke-width="2"/>
+          <rect x="-9" y="-8" width="18" height="30" fill="#14b8a6" stroke="#ffffff" stroke-width="2"/>
+          <rect x="-5" y="-28" width="10" height="22" fill="#2dd4bf" stroke="#ffffff" stroke-width="1.5"/>
+          <line x1="0" y1="-28" x2="0" y2="-48" stroke="#fde047" stroke-width="3"/>
+        </g>
+
+        <!-- 海面小貨輪裝飾 -->
+        <g transform="translate(115, 925) rotate(-18)">
+          <rect x="-16" y="-42" width="32" height="84" rx="8" fill="#1e3a8a" stroke="#ffffff" stroke-width="2"/>
+          <rect x="-11" y="-28" width="22" height="14" fill="#ef4444"/>
+          <rect x="-11" y="-10" width="22" height="14" fill="#22c55e"/>
+          <rect x="-11" y="8" width="22" height="14" fill="#facc15"/>
+        </g>
+      `;
+      stage.appendChild(svgBg);
+
+      // 繪製 24 個圓形立體棋格徽章
+      tiles.forEach(t => {
+        const owner = t.ownerId ? players.find(p => p.id === t.ownerId) : null;
+        const here = players.filter(p => p.pos === t.id);
+        const housesStr = t.houses > 0 ? "🏠".repeat(t.houses) : "";
+        const priceStr = t.type === "property" ? `$${t.price}` : "";
+
+        const div = document.createElement("div");
+        div.className = "map-node";
+        div.style.left = `${t.x}%`;
+        div.style.top = `${t.y}%`;
+
+        const ringColor = owner ? owner.color : t.color;
+        const discShadow = owner
+          ? `0 6px 0 ${owner.color}, 0 0 22px ${owner.color}aa`
+          : `0 6px 0 #cbd5e1, 0 10px 18px rgba(2, 132, 199, 0.38)`;
+
+        div.innerHTML = `
+          <div class="map-node-disc" style="border-color:${ringColor}; box-shadow:${discShadow};">
+            <span class="text-2xl leading-none">${t.icon}</span>
+            ${(housesStr || priceStr) ? `<span class="map-node-price">${housesStr || priceStr}</span>` : ""}
+            ${here.length ? `
+            <div class="map-node-tokens">
+              ${here.map(p => {
+                const pIdx = p.avatarIdx ?? players.indexOf(p);
+                return `
+                  <div class="token-wrapper" title="${p.name}（${PLAYER_ROLE_NAMES[pIdx % 4]}）" style="animation-delay:${(pIdx % 4) * 0.2}s; --glow-color:${p.color};">
+                    <div class="token-name-tag" style="--glow-color:${p.color};">${p.name}</div>
+                    ${getPlayerAvatarSVG(pIdx, p.color)}
+                    <div class="token-base" style="--glow-color:${p.color};"></div>
+                  </div>
+                `;
+              }).join("")}
+            </div>` : ""}
+          </div>
+          <div class="map-node-label" style="border-color:${ringColor};">${t.name}</div>
+        `;
+        stage.appendChild(div);
+      });
+
+      grid.appendChild(stage);
+      applyMapTransform();
+
+      // 右上角浮動地圖縮放／重置控制按鈕
+      const controls = document.createElement("div");
+      controls.className = "map-controls";
+      controls.innerHTML = `
+        <button type="button" class="map-ctrl-btn" onclick="zoomMapBy(1.22)">＋ 放大</button>
+        <button type="button" class="map-ctrl-btn" onclick="zoomMapBy(0.82)">－ 縮小</button>
+        <button type="button" class="map-ctrl-btn" onclick="resetMapView()">🎯 重置全覽</button>
+      `;
+      grid.appendChild(controls);
+
+      // 浮動中央控制台（位於右下角／手機底部，毛玻璃不遮擋台灣各縣市）
+      const center = document.createElement("div");
+      center.className = "map-center-panel gold-panel rounded-2xl p-3 md:p-4 flex flex-col items-center justify-center text-center gap-2";
+      center.innerHTML = `
+        <div class="flex items-center gap-3 w-full justify-center">
+          <div id="dice-box" class="w-12 h-12 md:w-14 md:h-14 shrink-0 rounded-2xl bg-gradient-to-br from-amber-300 to-yellow-500 text-slate-950 font-black text-2xl md:text-3xl flex items-center justify-center shadow-xl border-2 border-white/80">
+            ${lastDice}
+          </div>
+          <div id="center-log" class="text-[11px] md:text-xs font-black text-amber-200 leading-snug text-left flex-1">
+            ${battleLog}
+          </div>
+        </div>
+        <button id="btn-roll" onclick="onClickMyRoll()" ${myBusy || gameEnded ? "disabled" : ""}
+          class="w-full px-4 py-2.5 md:py-3 rounded-2xl font-black text-xs md:text-sm shadow-lg transition active:scale-95
+          ${myBusy || gameEnded ? "bg-slate-700 text-slate-400 cursor-not-allowed" : "bg-gradient-to-r from-amber-400 via-yellow-300 to-orange-400 text-slate-950 hover:brightness-110"}">
+          ${myBusy ? "⏳ 移動結算中..." : "🎲 答題擲骰前進 (+1000元)"}
+        </button>
+        <div class="text-[10px] text-amber-100/70">
+          可拖曳滑動或滾輪縮放地圖・免等對手極速競速！
+        </div>
+      `;
+      grid.appendChild(center);
+    }
+
+    /* =====================================================================
+       8. 玩家極速擲骰、移動與格子事件
+       ===================================================================== */
+    function onClickMyRoll() {
+      if (myBusy || gameEnded) return;
+      const me = players.find(p => p.id === myId);
+      if (!me) return;
+
+      myBusy = true;
+      renderBoard();
+
+      openQuizModal(
+        "🎲 擲骰前進必答題",
+        "✅ 答對立刻獲得 +1,000 金幣並擲骰前進 ｜ ❌ 答錯不前進！",
+        () => {
+          me.cash += 1000;
+          SFX.cash();
+          spawnFloatText("+$1000 答題獎金!", "#fde047");
+          const steps = 1 + Math.floor(Math.random() * 6);
+          lastDice = steps;
+          SFX.dice();
+          setLog(`🎲 ${me.name} 答對 +$1000！擲出 ${steps} 點！`);
+          renderAll();
+          const diceBox = document.getElementById("dice-box");
+          if (diceBox) diceBox.classList.add("dice-rolling");
+          setTimeout(() => animateMove(me, steps), 420);
+        },
+        () => {
+          setLog(`❌ ${me.name} 答錯了，本次無法擲骰，快再挑戰一次！`);
+          finishPlayerAction(me);
+        }
+      );
+    }
+
+    function animateMove(player, steps) {
+      let moved = 0;
+      const timer = setInterval(() => {
+        if (gameEnded) { clearInterval(timer); return; }
+        player.pos = (player.pos + 1) % tiles.length;
+        moved++;
+        if (player.pos === 0) {
+          player.cash += 500;
+          if (player.id === myId) { SFX.cash(); spawnFloatText("經過起點 +$500!", "#34d399"); }
+        }
+        if (player.id === myId) SFX.step();
+        renderAll();
+        if (moved >= steps) {
+          clearInterval(timer);
+          broadcastGameAction({ type: "move", id: player.id, pos: player.pos, cash: player.cash, correct: player.correct });
+          resolveLanding(player, tiles[player.pos]);
+        }
+      }, 170);
+    }
+
+    function finishPlayerAction(player) {
+      if (player.id === myId) myBusy = false;
+      renderAll();
+      sendTeacherHeartbeat();
+    }
+
+    function resolveLanding(player, tile) {
+      if (tile.type === "start" || tile.type === "hospital") {
+        if (player.id === myId) setLog(`${tile.icon} 抵達「${tile.name}」，休息一下立刻再出發！`);
+        finishPlayerAction(player);
+        return;
+      }
+      if (tile.type === "bonus") {
+        player.cash += 600;
+        if (player.id === myId) { SFX.cash(); spawnFloatText("+$600 電路獎金!", "#4ade80"); setLog(`💰 獲得電路獎金 $600！`); }
+        finishPlayerAction(player);
+        return;
+      }
+      if (tile.type === "fine") {
+        player.cash -= 400;
+        if (player.id === myId) { SFX.wrong(); spawnFloatText("-$400 短路罰款", "#fb7185"); setLog(`⚡ 短路維修罰款 $400！`); }
+        finishPlayerAction(player);
+        return;
+      }
+      if (tile.type === "chance" || tile.type === "fate") {
+        applyChanceFateCard(player, tile);
+        return;
+      }
+      if (tile.type === "property") {
+        if (!tile.ownerId) {
+          handleEmptyProperty(player, tile);
+        } else if (tile.ownerId === player.id) {
+          handleOwnProperty(player, tile);
+        } else {
+          handleEnemyProperty(player, tile);
+        }
+      }
+    }
+
+    function applyChanceFateCard(player, tile) {
+      const cards = [
+        { text: "成功接通並聯電路！獎金 +$500", cash: 500 },
+        { text: "正確回收廢電池獲得表揚！獎金 +$400", cash: 400 },
+        { text: "忘記關開關浪費電力 -$300", cash: -300 },
+        { text: "電池接反燒壞材料費 -$350", cash: -350 }
+      ];
+      const pick = cards[Math.floor(Math.random() * cards.length)];
+      player.cash += pick.cash;
+      if (player.id === myId) {
+        if (pick.cash > 0) { SFX.cash(); spawnFloatText(`+$${pick.cash}`, "#4ade80"); }
+        else { SFX.wrong(); spawnFloatText(`${pick.cash}`, "#fb7185"); }
+        setLog(`${tile.icon} ${tile.name}：${pick.text}`);
+      }
+      finishPlayerAction(player);
+    }
+
+    function handleEmptyProperty(player, tile) {
+      if (player.id === myId) {
+        showActionModal(
+          tile.icon,
+          `空地：${tile.name}（原價 $${tile.price}）`,
+          `答對 1 題立刻獲得 <span class="text-yellow-300 font-black">+$1,000 金幣</span> 並買下這塊地！<br/>⚡ <span class="text-emerald-300 font-black">3 秒內神速答對享 7 折 ($${Math.floor(tile.price * 0.7)})</span>！`,
+          [
+            {
+              text: "📚 答題買地 (+1000元)",
+              cls: "bg-gradient-to-r from-emerald-500 to-lime-400 text-slate-950",
+              fn: () => {
+                openQuizModal(`購買「${tile.name}」`, "⚡ 3 秒內答對 7 折優惠 ｜ 答對即送 +$1,000 金幣！", (elapsed) => {
+                  player.cash += 1000;
+                  const cost = elapsed <= 3 ? Math.floor(tile.price * 0.7) : tile.price;
+                  player.cash -= cost;
+                  tile.ownerId = player.id;
+                  tile.houses = 0;
+                  SFX.cash();
+                  spawnFloatText(elapsed <= 3 ? `7折買下! -$${cost}` : `買下! -$${cost}`, "#4ade80");
+                  setLog(`🏠 ${player.name} ${elapsed <= 3 ? "神速7折" : ""}買下了「${tile.name}」！(+1000答題獎金)`);
+                  broadcastGameAction({ type: "buy", id: player.id, tileId: tile.id, cash: player.cash });
+                  finishPlayerAction(player);
+                }, () => {
+                  setLog(`❌ 答錯了，錯過購買「${tile.name}」的機會！`);
+                  finishPlayerAction(player);
+                });
+              }
+            },
+            {
+              text: "略過不買",
+              cls: "bg-slate-800 border border-slate-600 text-slate-200",
+              fn: () => finishPlayerAction(player)
+            }
+          ]
+        );
+      } else if (player.isAI) {
+        setTimeout(() => {
+          if (player.cash >= tile.price && Math.random() < 0.72) {
+            player.cash += 1000;
+            player.cash -= tile.price;
+            player.correct++;
+            tile.ownerId = player.id;
+            tile.houses = 0;
+            setLog(`🤖 ${player.name} 買下了「${tile.name}」！`);
+          }
+          finishPlayerAction(player);
+        }, 450);
+      }
+    }
+
+    function handleOwnProperty(player, tile) {
+      if (tile.houses >= 3) {
+        finishPlayerAction(player);
+        return;
+      }
+      const upCost = Math.floor(tile.price * 0.5);
+      if (player.id === myId) {
+        showActionModal(
+          "🏗️",
+          `升級自己的「${tile.name}」`,
+          `目前有 ${tile.houses} 棟房子（最高 3 棟）。<br/>答對 1 題花費 <b>$${upCost}</b> 蓋房子，過路費倍增！`,
+          [
+            {
+              text: `🏠 答題蓋房 (-$${upCost})`,
+              cls: "bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950",
+              fn: () => {
+                openQuizModal(`升級「${tile.name}」`, "✅ 答對即可加蓋 1 棟房子，過路費倍增！", () => {
+                  player.cash -= upCost;
+                  tile.houses++;
+                  SFX.cash();
+                  spawnFloatText(`升級 ${tile.houses} 棟!`, "#fde047");
+                  setLog(`🏗️ ${player.name} 在「${tile.name}」蓋了第 ${tile.houses} 棟房子！`);
+                  broadcastGameAction({ type: "upgrade", id: player.id, tileId: tile.id, houses: tile.houses, cash: player.cash });
+                  finishPlayerAction(player);
+                }, () => finishPlayerAction(player));
+              }
+            },
+            {
+              text: "暫不升級",
+              cls: "bg-slate-800 border border-slate-600 text-slate-200",
+              fn: () => finishPlayerAction(player)
+            }
+          ]
+        );
+      } else if (player.isAI) {
+        setTimeout(() => {
+          if (player.cash >= upCost && Math.random() < 0.65) {
+            player.cash -= upCost;
+            tile.houses++;
+            player.correct++;
+            setLog(`🤖 ${player.name} 升級了「${tile.name}」(${tile.houses}棟)！`);
+          }
+          finishPlayerAction(player);
+        }, 400);
+      }
+    }
+
+    function transferRent(from, to, amount, tile) {
+      from.cash -= amount;
+      to.cash += amount;
+      if (from.id === myId || to.id === myId) {
+        SFX.cash();
+        spawnFloatText(from.id === myId ? `過路費 -$${amount}` : `收到過路費 +$${amount}`, from.id === myId ? "#fb7185" : "#4ade80");
+      }
+      setLog(`💸 ${from.name} 支付「${tile.name}」過路費 $${amount} 給 ${to.name}！`);
+    }
+
+    function handleEnemyProperty(player, tile) {
+      const owner = players.find(p => p.id === tile.ownerId);
+      const rent = tile.rent * (1 + tile.houses);
+      if (player.id === myId) {
+        showActionModal("💸", `踩到 ${owner.name} 的「${tile.name}」`,
+          `應付過路費 <b>$${rent}</b>！<br/>必須強制挑戰答題：<span class="text-emerald-300 font-black">答對只付一半 ($${Math.floor(rent/2)})</span>，<span class="text-rose-400 font-black">答錯要付兩倍 ($${rent * 2})</span>！`,
+          [
+            {
+              text: "⚔️ 強制答題付過路費", cls: "bg-gradient-to-r from-sky-400 to-indigo-400 text-slate-950",
+              fn: () => {
+                openQuizModal(`過路費生死挑戰`, "✅ 答對過路費減半 ｜ ❌ 答錯過路費加倍（2倍）！", () => {
+                  const half = Math.floor(rent / 2);
+                  transferRent(player, owner, half, tile);
+                  broadcastGameAction({ type: "rent", fromId: player.id, toId: owner.id, amount: half, tileId: tile.id });
+                  finishPlayerAction(player);
+                }, () => {
+                  const doubleRent = rent * 2;
+                  transferRent(player, owner, doubleRent, tile);
+                  broadcastGameAction({ type: "rent", fromId: player.id, toId: owner.id, amount: doubleRent, tileId: tile.id });
+                  finishPlayerAction(player);
+                });
+              }
+            }
+          ]
+        );
+      } else if (player.isAI) {
+        setTimeout(() => {
+          const hit = Math.random() < 0.5;
+          const amt = hit ? Math.floor(rent / 2) : rent * 2;
+          if (hit) player.correct++; else player.wrong++;
+          transferRent(player, owner, amt, tile);
+          finishPlayerAction(player);
+        }, 500);
+      }
+    }
+
+    /* =====================================================================
+       9. AI 獨立競速迴圈
+       ===================================================================== */
+    function startAiSpeedLoop() {
+      players.filter(p => p.isAI).forEach((ai, idx) => {
+        const iv = setInterval(() => {
+          if (gameEnded || gameMode !== "ai") return;
+          const steps = 1 + Math.floor(Math.random() * 6);
+          ai.cash += 1000;
+          ai.correct++;
+          animateMove(ai, steps);
+        }, 5200 + idx * 1400);
+        aiIntervals.push(iv);
+      });
+    }
+
+    /* =====================================================================
+       10. 彈窗與答題系統
+       ===================================================================== */
+    function showActionModal(icon, title, htmlDesc, buttons) {
+      document.getElementById("action-icon").innerText = icon;
+      document.getElementById("action-title").innerText = title;
+      document.getElementById("action-desc").innerHTML = htmlDesc;
+      const box = document.getElementById("action-buttons");
+      box.innerHTML = "";
+      buttons.forEach(b => {
+        const btn = document.createElement("button");
+        btn.className = `w-full py-3 px-4 rounded-2xl font-black text-sm md:text-base transition active:scale-95 ${b.cls}`;
+        btn.innerText = b.text;
+        btn.onclick = () => { closeActionModal(); b.fn(); };
+        box.appendChild(btn);
+      });
+      document.getElementById("action-modal").classList.remove("hidden");
+    }
+
+    function closeActionModal() {
+      document.getElementById("action-modal").classList.add("hidden");
+    }
+
+    function openQuizModal(label, subhint, onCorrect, onWrong) {
+      if (gameEnded) return;
+      const qObj = QUIZ_BANK[Math.floor(Math.random() * QUIZ_BANK.length)];
+      pendingQuiz = { qObj, onCorrect, onWrong };
+
+      document.getElementById("quiz-label").innerText = label;
+      document.getElementById("quiz-subhint").innerText = subhint || "";
+      document.getElementById("quiz-question").innerText = qObj.q;
+      document.getElementById("quiz-feedback").classList.add("hidden");
+
+      const opts = document.getElementById("quiz-options");
+      opts.innerHTML = "";
+      qObj.options.forEach((txt, idx) => {
+        const btn = document.createElement("button");
+        btn.className = "w-full text-left px-4 py-3 rounded-2xl bg-slate-900/90 hover:bg-amber-500/20 border-2 border-amber-500/40 hover:border-yellow-300 text-amber-50 font-bold text-sm md:text-base transition";
+        btn.innerHTML = `<span class="inline-block w-6 text-yellow-300 font-black">${["A","B","C","D"][idx]}.</span> ${txt}`;
+        btn.onclick = () => submitQuiz(idx);
+        opts.appendChild(btn);
+      });
+
+      document.getElementById("quiz-modal").classList.remove("hidden");
+      quizStartTime = performance.now();
+      clearInterval(quizTimerInterval);
+      quizTimerInterval = setInterval(() => {
+        const sec = ((performance.now() - quizStartTime) / 1000).toFixed(1);
+        const tEl = document.getElementById("quiz-timer");
+        tEl.innerText = `⏱️ ${sec} 秒`;
+        tEl.className = Number(sec) <= 3
+          ? "text-sm font-black text-emerald-300 px-3 py-1 rounded-full bg-slate-950 border border-emerald-400"
+          : "text-sm font-black text-yellow-300 px-3 py-1 rounded-full bg-slate-950 border border-yellow-400";
+      }, 100);
+    }
+
+    function submitQuiz(choiceIdx) {
+      if (!pendingQuiz) return;
+      clearInterval(quizTimerInterval);
+      const elapsed = (performance.now() - quizStartTime) / 1000;
+      const { qObj, onCorrect, onWrong } = pendingQuiz;
+      pendingQuiz = null;
+
+      const btns = document.querySelectorAll("#quiz-options button");
+      btns.forEach(b => (b.disabled = true));
+      const fb = document.getElementById("quiz-feedback");
+      fb.classList.remove("hidden");
+
+      const me = players.find(p => p.id === myId);
+      if (choiceIdx === qObj.ans) {
+        SFX.correct();
+        if (me) me.correct++;
+        fb.className = "text-center text-sm font-black p-3 rounded-xl bg-emerald-900/80 border border-emerald-400 text-emerald-200";
+        fb.innerText = `✅ 答對了！（${elapsed.toFixed(1)} 秒）`;
+        btns[choiceIdx].className += " !bg-emerald-700 !border-emerald-300";
+        setTimeout(() => { closeQuizModal(); if (onCorrect) onCorrect(elapsed); }, 550);
+      } else {
+        SFX.wrong();
+        if (me) me.wrong++;
+        fb.className = "text-center text-sm font-black p-3 rounded-xl bg-rose-900/85 border border-rose-400 text-rose-200";
+        fb.innerText = `❌ 答錯了！正確答案是「${qObj.options[qObj.ans]}」`;
+        btns[choiceIdx].className += " !bg-rose-800 !border-rose-400";
+        if (btns[qObj.ans]) btns[qObj.ans].className += " !bg-emerald-700 !border-emerald-300";
+        setTimeout(() => { closeQuizModal(); if (onWrong) onWrong(elapsed); }, 1100);
+      }
+    }
+
+    function closeQuizModal() {
+      clearInterval(quizTimerInterval);
+      document.getElementById("quiz-modal").classList.add("hidden");
+    }
+
+    /* =====================================================================
+       11. 老師大螢幕監控渲染
+       ===================================================================== */
+    function renderTeacherDashboard() {
+      const now = Date.now();
+      const active = Object.values(teacherPlayers).filter(p => now - p.lastSeen < 60000);
+      let c = 0, w = 0, top = 0;
+      active.forEach(p => {
+        c += p.correct || 0;
+        w += p.wrong || 0;
+        if ((p.netWorth || 0) > top) top = p.netWorth;
+      });
+      const total = c + w;
+      document.getElementById("t-stat-online").innerText = active.length;
+      document.getElementById("t-stat-answered").innerText = total;
+      document.getElementById("t-stat-acc").innerText = total ? Math.round((c / total) * 100) + "%" : "0%";
+      document.getElementById("t-stat-top").innerText = "$" + top;
+
+      const sorted = [...active].sort((a, b) => (b.netWorth || 0) - (a.netWorth || 0));
+      document.getElementById("t-leaderboard").innerHTML = sorted.length === 0
+        ? `<div class="text-sm text-slate-400 text-center py-8">等待學生連線加入遊戲中...</div>`
+        : sorted.map((p, i) => `
+            <div class="flex items-center justify-between bg-slate-950/80 border border-amber-500/30 rounded-xl px-4 py-2.5">
+              <span class="font-black text-amber-200">${i + 1}. ${p.name}</span>
+              <span class="text-sm font-black text-emerald-300">總資產 $${p.netWorth || 0}（答對 ${p.correct || 0} 題）</span>
+            </div>
+          `).join("");
+    }
+
+    /* =====================================================================
+       12. QR Code 產生與放大投影（作法 B：不預設綁定 ?room=403）
+       ===================================================================== */
+    function getJoinRoomUrl() {
+      const code = (document.getElementById("input-room")?.value || "").trim();
+      const proto = window.location.protocol || "";
+      if (proto === "blob:" || proto === "about:") {
+        return code ? `?room=${encodeURIComponent(code)}` : "./";
+      }
+      const base = window.location.href.split("?")[0].split("#")[0];
+      return code ? `${base}?room=${encodeURIComponent(code)}` : base;
+    }
+    function updateLobbyQRCode() {
+      const c = document.getElementById("lobby-qrcode");
+      if (!c || typeof QRCode === "undefined") return;
+      c.innerHTML = "";
+      try {
+        new QRCode(c, { text: getJoinRoomUrl(), width: 132, height: 132, colorDark: "#0f172a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+      } catch (e) {
+        c.innerHTML = `<div class="text-[11px] font-bold text-slate-700 p-2 text-center">請直接輸入房號加入</div>`;
+      }
+    }
+    function openQrZoomModal() {
+      const code = (document.getElementById("input-room")?.value || "").trim();
+      const url = getJoinRoomUrl();
+      document.getElementById("qr-zoom-title").innerText = code ? `房號 ${code}・掃碼立即加入` : "掃碼進入遊戲大廳";
+      document.getElementById("qr-zoom-url").innerText = url;
+      const c = document.getElementById("qr-zoom-container");
+      c.innerHTML = "";
+      if (typeof QRCode !== "undefined") {
+        try {
+          new QRCode(c, { text: url, width: 280, height: 280, colorDark: "#0f172a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+        } catch (e) {}
+      }
+      document.getElementById("qr-zoom-modal").classList.remove("hidden");
+    }
+    function closeQrZoomModal() {
+      document.getElementById("qr-zoom-modal").classList.add("hidden");
+    }
+
+    // 學生一鍵隨機創立好朋友專屬房間
+    function createNewFriendRoom() {
+      const input = document.getElementById("input-room");
+      const hint = document.getElementById("room-create-hint");
+      if (!input) return;
+      const newCode = String(Math.floor(1000 + Math.random() * 9000));
+      input.value = newCode;
+      roomCode = newCode;
+      updateLobbyQRCode();
+      if (hint) {
+        hint.innerText = `已創立房間 ${newCode}！請好友輸入此號碼或掃下方 QR Code`;
+        hint.classList.remove("hidden");
+      }
+      if (typeof SFX !== "undefined" && SFX.cash) SFX.cash();
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlRoom = params.get("room");
+      const roomInput = document.getElementById("input-room");
+      if (urlRoom && roomInput) {
+        roomInput.value = urlRoom.trim().slice(0, 8);
+        roomCode = roomInput.value;
+      }
+      if (roomInput) roomInput.addEventListener("input", updateLobbyQRCode);
+      // 預覽大廳角色 SVG 並預設選取太陽金獅王 (0)
+      document.querySelectorAll("[data-avatar-svg]").forEach(el => {
+        const idx = Number(el.getAttribute("data-avatar-svg")) || 0;
+        el.innerHTML = getPlayerAvatarSVG(idx, PLAYER_COLORS[idx]);
+      });
+      selectLobbyAvatar(0);
+      updateLobbyQRCode();
+    });
+  </script>
+</body>
+</html>
