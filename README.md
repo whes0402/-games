@@ -1,4 +1,5 @@
 ## 🎮 班級互動遊戲啟動器（點擊直接開啟網頁）
+* ⚡ **[電路王：大富翁（極速競速版・角色選擇＋QR Code） 44 (2).html](https://whes0402.github.io/-games/44%20(2).html)**
 * ⚡ **[電路王：大富翁（極速競速版・44題電路題庫） 44 (1).html](https://whes0402.github.io/-games/44%20(1).html)**
 * ⚔️ [健康王：卡牌對戰（遊戲王版） v3_2d (2).html](https://whes0402.github.io/-games/v3_2d%20(2).html)
 - [⚔️ 健康王：卡牌對戰（國小健體第一單元） v3_2d (1).html](https://whes0402.github.io/-games/v3_2d%20(1).html)
