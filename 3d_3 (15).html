@@ -1,0 +1,2461 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>電路王：3D跑跑卡丁車（3圈道具賽版）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Noto Sans TC', sans-serif;
+      background: radial-gradient(circle at 50% 30%, #1e1b4b 0%, #0f172a 55%, #070a14 100%);
+      color: #fef3c7;
+      overflow-x: hidden;
+    }
+    .gold-panel {
+      background: linear-gradient(145deg, rgba(24, 24, 48, 0.94), rgba(11, 13, 28, 0.96));
+      border: 2px solid #d4af37;
+      box-shadow: 0 0 18px rgba(212, 175, 55, 0.22), inset 0 0 12px rgba(212, 175, 55, 0.08);
+    }
+    .glass-hud {
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.78), rgba(7, 10, 20, 0.85));
+      backdrop-filter: blur(8px);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    /* 3D 賽道全螢幕視窗 */
+    #race-viewport {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #38bdf8;
+      z-index: 1;
+    }
+    #race-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* 漂浮名稱標籤層 */
+    #nameplates-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+      overflow: hidden;
+    }
+    .kart-nameplate {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .kart-nameplate-pill {
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.86);
+      border: 2px solid var(--glow-color, #fde047);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 900;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.6), 0 0 8px var(--glow-color, #fde047);
+    }
+    .kart-status-icon {
+      font-size: 16px;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.8));
+      margin-bottom: 1px;
+    }
+    /* 角色預覽 SVG */
+    .token-avatar-svg {
+      width: 44px;
+      height: 48px;
+      filter: drop-shadow(0 2px 4px rgba(0,0,0,0.5));
+    }
+    .token-avatar-bar {
+      width: 30px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    /* 頂部通知橫幅 */
+    @keyframes bannerSlide {
+      0% { opacity: 0; transform: translate(-50%, -18px) scale(0.95); }
+      12% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      85% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -14px) scale(0.95); }
+    }
+    .toast-banner {
+      animation: bannerSlide 2.6s ease-out forwards;
+    }
+    /* 圓形數位時速表 */
+    .speedo-ring {
+      width: 96px;
+      height: 96px;
+      border-radius: 9999px;
+      background: radial-gradient(circle at 50% 45%, rgba(15, 23, 42, 0.94), rgba(2, 6, 23, 0.98));
+      border: 4px solid #38bdf8;
+      box-shadow: 0 0 22px rgba(56, 189, 248, 0.55), inset 0 0 18px rgba(14, 165, 233, 0.35);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .speedo-ring.is-boost {
+      border-color: #f97316;
+      box-shadow: 0 0 28px rgba(249, 115, 22, 0.85), inset 0 0 20px rgba(251, 146, 60, 0.45);
+    }
+    .speedo-ring.is-super {
+      border-color: #22d3ee;
+      box-shadow: 0 0 34px rgba(34, 211, 238, 0.95), inset 0 0 24px rgba(103, 232, 249, 0.55);
+    }
+    /* 氮氣分段進度條 */
+    .nitro-seg {
+      height: 10px;
+      flex: 1;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      transition: background 0.15s, box-shadow 0.15s;
+    }
+    .nitro-seg.active-orange {
+      background: linear-gradient(90deg, #f59e0b, #ef4444);
+      box-shadow: 0 0 8px #f97316;
+    }
+    .nitro-seg.active-blue {
+      background: linear-gradient(90deg, #38bdf8, #22d3ee);
+      box-shadow: 0 0 10px #22d3ee;
+    }
+    @keyframes floatPop {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.9); }
+      30% { opacity: 1; transform: translate(-50%, -26px) scale(1.25); }
+      100% { opacity: 0; transform: translate(-50%, -70px) scale(1); }
+    }
+    .float-pop {
+      position: fixed;
+      z-index: 90;
+      font-weight: 900;
+      pointer-events: none;
+      white-space: nowrap;
+      text-shadow: 0 3px 10px rgba(0,0,0,0.95);
+      animation: floatPop 1.2s ease-out forwards;
+    }
+    .steer-btn {
+      width: 68px;
+      height: 68px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 3px solid rgba(253, 224, 71, 0.75);
+      color: #fde047;
+      font-size: 28px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+      touch-action: manipulation;
+    }
+    .steer-btn:active {
+      transform: scale(0.92);
+      background: rgba(253, 224, 71, 0.35);
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(212, 175, 55, 0.45); border-radius: 3px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- 右上角連線狀態與音效按鈕（進入賽道時自動移至頂部中央不擋小地圖） -->
+  <div id="global-top-controls" class="fixed top-2 right-2 z-50 flex items-center gap-2">
+    <span id="global-conn-badge" class="text-[11px] font-black px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-500/40 text-amber-200">
+      🟡 尚未連線
+    </span>
+    <button id="btn-mute" onclick="toggleMute()" class="px-2.5 py-1 rounded-full bg-slate-900/90 border border-amber-400/60 text-amber-300 text-xs font-black hover:bg-slate-800 transition">
+      🔊 音效開
+    </button>
+  </div>
+
+  <!-- =====================================================================
+       1. 登入大廳（保留完整角色、房號、QR Code、單機 AI／連線、老師監控）
+       ===================================================================== -->
+  <div id="lobby-screen" class="min-h-screen flex items-center justify-center p-3 md:p-6 relative z-30">
+    <div class="gold-panel rounded-3xl p-5 md:p-8 max-w-2xl w-full relative overflow-hidden">
+      <div class="text-center mb-5">
+        <div class="inline-block px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black tracking-widest mb-2">
+          國小自然・電路單元・3D跑跑卡丁車・3圈道具賽
+        </div>
+        <h1 class="text-3xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-b from-amber-200 via-yellow-400 to-amber-600 drop-shadow">
+          🏎️ 電路王：3D跑跑卡丁車
+        </h1>
+        <p class="text-xs md:text-sm text-amber-100/80 mt-2">
+          3D 跟車追逐視角・靜止答題跑 10 秒・3 秒答對累積超級藍色氮氣・？箱直接獲得道具！
+        </p>
+      </div>
+
+      <!-- 頁籤切換 -->
+      <div class="grid grid-cols-2 gap-2 bg-slate-950/80 p-1.5 rounded-2xl border border-amber-500/30 mb-5">
+        <button id="tab-student" onclick="switchLobbyTab('student')" class="py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow">
+          🎮 學生進場賽車
+        </button>
+        <button id="tab-teacher" onclick="switchLobbyTab('teacher')" class="py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition">
+          🖥️ 老師大螢幕監控
+        </button>
+      </div>
+
+      <!-- 班級房號與姓名 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
+        <div>
+          <label class="block text-xs font-bold text-amber-300 mb-1">房間號碼（同號同房／可自創）</label>
+          <div class="flex gap-2">
+            <input id="input-room" type="text" maxlength="8" value=""
+                   placeholder="輸入房號"
+                   class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border-2 border-amber-500/50 focus:border-yellow-300 text-amber-100 text-lg font-black text-center tracking-widest outline-none" />
+            <button type="button" onclick="createNewFriendRoom()"
+                    class="shrink-0 px-3 py-2.5 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-600 hover:brightness-110 text-slate-950 font-black text-xs shadow active:scale-95 transition whitespace-nowrap">
+              🎲 創房
+            </button>
+          </div>
+          <p id="room-create-hint" class="text-[11px] text-emerald-300 mt-1 hidden"></p>
+        </div>
+        <div id="student-name-group">
+          <label class="block text-xs font-bold text-amber-300 mb-1">車手座號（限 01～29）</label>
+          <input id="input-name" type="text" inputmode="numeric" maxlength="2" placeholder="01～29"
+                 oninput="this.value = this.value.replace(/[^0-9]/g, '').slice(0, 2); document.getElementById('seat-error-hint')?.classList.add('hidden');"
+                 class="w-full px-3 py-2.5 rounded-xl bg-slate-950/90 border-2 border-amber-500/50 focus:border-yellow-300 text-amber-100 text-lg font-black text-center tracking-widest outline-none" />
+          <p id="seat-error-hint" class="text-[11px] font-bold text-rose-400 mt-1 hidden">⚠️ 請輸入 01～29 之間的座號！</p>
+        </div>
+      </div>
+
+      <!-- 角色選擇區（可點擊自由選擇 4 款奇幻角色） -->
+      <div class="mb-4">
+        <div class="flex items-center justify-between mb-2">
+          <label class="block text-xs font-bold text-amber-300">選擇你的專屬車手（點擊卡片切換）</label>
+          <span id="selected-avatar-label" class="text-[11px] font-black text-yellow-300 bg-amber-500/20 border border-amber-400/50 px-2.5 py-0.5 rounded-full">
+            已選：太陽金獅王
+          </span>
+        </div>
+        <div id="lobby-avatar-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <button type="button" data-avatar-idx="0" onclick="selectLobbyAvatar(0)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-yellow-300 bg-amber-500/20 shadow-[0_0_16px_rgba(251,191,36,0.45)] transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="0"></div>
+            <span class="text-xs font-black text-amber-200">太陽金獅王</span>
+          </button>
+          <button type="button" data-avatar-idx="1" onclick="selectLobbyAvatar(1)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-slate-700 bg-slate-900/70 hover:border-sky-400/70 transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge hidden absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="1"></div>
+            <span class="text-xs font-black text-sky-200">藍海豚法師</span>
+          </button>
+          <button type="button" data-avatar-idx="2" onclick="selectLobbyAvatar(2)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-slate-700 bg-slate-900/70 hover:border-rose-400/70 transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge hidden absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="2"></div>
+            <span class="text-xs font-black text-rose-200">烈焰紅狐俠</span>
+          </button>
+          <button type="button" data-avatar-idx="3" onclick="selectLobbyAvatar(3)"
+                  class="avatar-select-card relative flex flex-col items-center p-2.5 rounded-2xl border-2 border-slate-700 bg-slate-900/70 hover:border-emerald-400/70 transition transform active:scale-95 cursor-pointer">
+            <span class="avatar-selected-badge hidden absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-yellow-300 text-slate-950 text-[10px] font-black shadow">已選</span>
+            <div class="w-14 h-14 flex items-center justify-center mb-1" data-avatar-svg="3"></div>
+            <span class="text-xs font-black text-emerald-200">翠竹熊武者</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- QR Code 掃碼卡片 -->
+      <div class="bg-slate-950/70 border border-amber-500/40 rounded-2xl p-3.5 mb-4 flex flex-col sm:flex-row items-center justify-center gap-4">
+        <div id="lobby-qrcode" onclick="openQrZoomModal()" class="cursor-pointer bg-white p-2 rounded-xl inline-block shadow-lg hover:scale-105 transition"></div>
+        <div class="text-center sm:text-left space-y-1.5">
+          <div class="text-sm font-black text-amber-300">📱 學生平板掃碼加入</div>
+          <p class="text-xs text-amber-100/80">掃描後自動帶入目前房號，點擊 QR Code 可全螢幕放大投影。</p>
+          <button type="button" onclick="openQrZoomModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/70 text-amber-200 text-xs font-black transition active:scale-95">
+            🔍 放大 QR Code 投影
+          </button>
+        </div>
+      </div>
+
+      <!-- 學生規則與按鈕 -->
+      <div id="panel-student" class="space-y-3">
+        <div class="bg-slate-950/60 border border-amber-500/30 rounded-2xl p-3 text-xs text-amber-100/90 leading-relaxed">
+          <div class="font-black text-amber-300 mb-1">🏁 3D 跑跑卡丁車規則：</div>
+          <ul class="list-disc list-inside space-y-0.5">
+            <li><span class="text-yellow-300 font-black">操作方式</span>：<b>靜止時按 Space / E 答題啟動</b>！取得 10 秒動力後，按住 <b>W/↑ 加速</b>才會前進、<b>S/↓ 煞車</b>減速，用 <b>A/D</b> 或 <b>←/→</b>（或平板按鈕）過彎閃避香蕉皮與搶「？」道具箱。</li>
+            <li><span class="text-emerald-300 font-black">靜止答題跑 10 秒</span>：答對一次獲得 <b>10 秒行駛動力</b>，10 秒結束車子靜止後才需再答題；<span class="text-sky-300 font-black">3 秒內神速答對</span>額外累積「超級藍色氮氣」（可疊加多個，按 <b>N / Shift</b> 或按鈕自由施放暴衝 5 秒）！</li>
+            <li><span class="text-amber-300 font-black">？問號道具箱</span>：撞到後<b>免答題直接獲得</b> <span class="text-yellow-300 font-black">🍌 香蕉皮</span>、<span class="text-rose-300 font-black">🚀 追蹤飛彈</span> 或 <span class="text-cyan-300 font-black">🛡️ 保護罩</span>（按 <b>F/Q</b> 或點擊道具欄施放）。</li>
+          </ul>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <button type="button" onclick="startOnlineMode()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950 font-black text-base shadow-lg active:scale-95 transition">
+            🌐 連線加入同房號（2~4人）
+          </button>
+          <button type="button" onclick="startAiMode()" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:brightness-110 text-white font-black text-base border border-purple-300/60 shadow-lg active:scale-95 transition">
+            🤖 單機挑戰 3 位 AI 車手
+          </button>
+        </div>
+      </div>
+
+      <!-- 老師模式按鈕 -->
+      <div id="panel-teacher" class="hidden space-y-3">
+        <div class="bg-slate-950/60 border border-sky-500/30 rounded-2xl p-3 text-xs text-sky-100/90 leading-relaxed">
+          <div class="font-black text-sky-300 mb-1">🖥️ 老師大螢幕監控模式：</div>
+          <p>進入後可即時監看班級房號內所有線上車手的圈數、賽道進度 %、答對題數與即時競速排行榜。</p>
+        </div>
+        <button type="button" onclick="startTeacherMonitor()" class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-500 hover:brightness-110 text-white font-black text-base shadow-lg active:scale-95 transition">
+          🖥️ 啟動老師大螢幕監控
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       2. 3D 主遊戲畫面（Three.js 全螢幕跟車視角 + 跑跑卡丁車 HUD）
+       ===================================================================== -->
+  <div id="game-screen" class="hidden fixed inset-0 z-20">
+    <!-- 3D 賽道畫布 -->
+    <div id="race-viewport">
+      <canvas id="race-canvas"></canvas>
+    </div>
+
+    <!-- 3D 角色頭頂漂浮名牌與狀態圖示層 -->
+    <div id="nameplates-layer"></div>
+
+    <!-- 頂部中央：動態事件橫幅（跑跑卡丁車風格） -->
+    <div id="toast-container" class="fixed top-12 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-1"></div>
+
+    <!-- 左上角：名次徽章 + 即時排行榜條 -->
+    <div class="fixed top-3 left-3 z-30 flex flex-col gap-2 pointer-events-none">
+      <div class="glass-hud rounded-2xl px-4 py-2 flex items-baseline gap-1.5 border-amber-400/60">
+        <span id="hud-rank-num" class="text-4xl md:text-5xl font-black text-amber-300 leading-none drop-shadow">1<sup class="text-lg">st</sup></span>
+        <span id="hud-rank-total" class="text-sm font-black text-slate-300">/ 4</span>
+      </div>
+      <div id="hud-leaderboard-strip" class="glass-hud rounded-xl p-2 flex flex-col gap-1 min-w-[155px] md:min-w-[180px]"></div>
+      <button type="button" onclick="returnToLobby()" class="pointer-events-auto self-start px-3 py-1 rounded-xl bg-slate-900/80 border border-slate-500/60 text-slate-200 text-xs font-bold hover:bg-slate-800 transition">
+        🏠 返回大廳
+      </button>
+    </div>
+
+    <!-- 右上角：圈數計數 + 碼錶 + 2D Canvas 迷你雷達地圖 -->
+    <div class="fixed top-3 right-3 z-30 flex flex-col items-end gap-2 pointer-events-none">
+      <div class="glass-hud rounded-2xl px-4 py-2 text-right border-sky-400/50">
+        <div class="text-2xl md:text-3xl font-black text-white leading-none tracking-wider">
+          <span id="hud-lap-num" class="text-yellow-300">1</span><span class="text-slate-400 text-lg"> / 3</span>
+          <span class="text-[11px] text-amber-200 ml-1">LAP</span>
+        </div>
+        <div class="text-xs font-mono font-bold text-emerald-300 mt-1">
+          TIME <span id="hud-timer">00:00.000</span>
+        </div>
+      </div>
+      <!-- 2D 小地圖雷達 -->
+      <div class="glass-hud rounded-2xl p-1.5 border-amber-300/40">
+        <canvas id="minimap-canvas" width="136" height="104" class="rounded-xl block"></canvas>
+      </div>
+    </div>
+
+    <!-- 底部中央：數位圓形時速表 + 剩餘行駛時間 + 分段氮氣條 + 道具欄 + 答題啟動 + 超級藍色氮氣 -->
+    <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5 w-[94vw] max-w-xl pointer-events-none">
+      <!-- 剩餘行駛時間提示 -->
+      <div id="hud-drive-badge" class="px-3 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/60 text-xs font-black text-amber-300 shadow">
+        🛑 車輛靜止｜請按「答題啟動」獲得 10 秒動力
+      </div>
+      <!-- 氮氣分段進度條 -->
+      <div class="flex items-center gap-1 w-full max-w-[260px] bg-slate-950/75 px-2.5 py-1.5 rounded-full border border-white/20">
+        <span class="text-[10px] font-black text-sky-300 mr-1">PWR</span>
+        <div id="nitro-seg-0" class="nitro-seg"></div>
+        <div id="nitro-seg-1" class="nitro-seg"></div>
+        <div id="nitro-seg-2" class="nitro-seg"></div>
+        <div id="nitro-seg-3" class="nitro-seg"></div>
+        <div id="nitro-seg-4" class="nitro-seg"></div>
+        <div id="nitro-seg-5" class="nitro-seg"></div>
+        <div id="nitro-seg-6" class="nitro-seg"></div>
+        <div id="nitro-seg-7" class="nitro-seg"></div>
+      </div>
+      <div class="flex items-center justify-center gap-2 md:gap-3 w-full">
+        <!-- 道具欄按鈕 -->
+        <button id="btn-use-item" type="button" onclick="onClickUseItem()" disabled
+          class="pointer-events-auto w-20 h-20 rounded-2xl bg-slate-900/85 border-2 border-slate-500/70 flex flex-col items-center justify-center shadow-xl transition active:scale-95">
+          <span id="held-item-icon" class="text-3xl leading-none">❓</span>
+          <span id="held-item-label" class="text-[10px] font-black text-slate-300 mt-1">無道具 (F)</span>
+        </button>
+
+        <!-- 圓形數位時速表 -->
+        <div id="speedo-ring" class="speedo-ring shrink-0">
+          <span id="hud-speed-num" class="text-3xl font-black text-sky-300 leading-none font-mono">0</span>
+          <span class="text-[10px] font-bold text-slate-300 mt-0.5">km/h</span>
+        </div>
+
+        <!-- 答題啟動按鈕（僅靜止時可用） -->
+        <button id="btn-nitro" type="button" onclick="onClickNitroQuiz()"
+          class="pointer-events-auto h-20 px-3 md:px-4 rounded-2xl bg-gradient-to-b from-amber-400 via-yellow-400 to-orange-500 border-2 border-white text-slate-950 font-black text-sm shadow-xl hover:brightness-110 active:scale-95 transition flex flex-col items-center justify-center">
+          <span id="btn-nitro-icon" class="text-2xl leading-none">⚡</span>
+          <span id="btn-nitro-label" class="mt-0.5 whitespace-nowrap">答題啟動</span>
+          <span id="btn-nitro-sub" class="text-[9px] font-bold opacity-80">(Space / E)</span>
+        </button>
+
+        <!-- 超級藍色氮氣按鈕（累積施放） -->
+        <button id="btn-super-nitro" type="button" onclick="onClickUseSuperNitro()" disabled
+          class="pointer-events-auto h-20 px-3 rounded-2xl bg-slate-900/85 border-2 border-slate-500/70 text-slate-300 font-black text-xs shadow-xl opacity-70 cursor-not-allowed transition active:scale-95 flex flex-col items-center justify-center">
+          <span class="text-2xl leading-none">💙</span>
+          <span id="super-nitro-count" class="mt-0.5 whitespace-nowrap">超級氮氣 x0</span>
+          <span class="text-[9px] font-bold opacity-80">(N / Shift)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 左下：平板／手機觸控左右轉向按鈕 -->
+    <div class="fixed bottom-4 left-4 z-30 flex gap-2">
+      <button id="btn-steer-left" type="button" class="steer-btn" aria-label="向左轉">◀</button>
+      <button id="btn-steer-right" type="button" class="steer-btn" aria-label="向右轉">▶</button>
+    </div>
+
+    <!-- 右下：平板／手機觸控加速／煞車按鈕 -->
+    <div class="fixed bottom-4 right-4 z-30 flex flex-col gap-2">
+      <button id="btn-gas" type="button" class="steer-btn !border-emerald-400 !text-emerald-300 flex-col leading-none" aria-label="加速">
+        <span class="text-xl">▲</span>
+        <span class="text-[10px] font-black mt-0.5">加速</span>
+      </button>
+      <button id="btn-brake" type="button" class="steer-btn !border-rose-400 !text-rose-300 flex-col leading-none" aria-label="煞車">
+        <span class="text-xl">▼</span>
+        <span class="text-[10px] font-black mt-0.5">煞車</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       3. 老師大螢幕監控畫面
+       ===================================================================== -->
+  <div id="teacher-screen" class="hidden min-h-screen p-4 md:p-6 max-w-5xl mx-auto space-y-4 relative z-30">
+    <div class="gold-panel rounded-3xl p-4 md:p-5 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-black text-amber-400 tracking-widest">🖥️ 老師大螢幕監控中心</div>
+        <h2 class="text-2xl md:text-3xl font-black text-white">房號 <span id="t-room-code" class="text-amber-300">403</span>・3D卡丁車即時競速榜</h2>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="t-conn-status" class="px-3 py-1 rounded-full bg-slate-900 border border-amber-400/50 text-amber-200 text-xs font-bold">🟡 連線中</span>
+        <button type="button" onclick="returnToLobby()" class="px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white text-xs font-black hover:bg-slate-700">返回大廳</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">線上車手數</div>
+        <div id="t-stat-online" class="text-3xl font-black text-amber-300 mt-1">0</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">全班總答題數</div>
+        <div id="t-stat-answered" class="text-3xl font-black text-sky-300 mt-1">0</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">全班平均正確率</div>
+        <div id="t-stat-acc" class="text-3xl font-black text-emerald-300 mt-1">0%</div>
+      </div>
+      <div class="gold-panel rounded-2xl p-4 text-center">
+        <div class="text-xs text-amber-200/80 font-bold">目前領先圈數</div>
+        <div id="t-stat-top" class="text-2xl font-black text-yellow-300 mt-1">1/3 圈</div>
+      </div>
+    </div>
+
+    <div class="gold-panel rounded-2xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 class="text-lg font-black text-rose-300">📋 座號進場點名（01～29 號）</h3>
+        <span id="t-missing-summary" class="text-xs font-black px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/60 text-rose-200">
+          尚未進場：29 人
+        </span>
+      </div>
+      <div id="t-missing-seats" class="flex flex-wrap gap-1.5"></div>
+    </div>
+
+    <div class="gold-panel rounded-2xl p-4">
+      <h3 class="text-lg font-black text-amber-300 mb-3">🏆 即時圈數與進度排行榜</h3>
+      <div id="t-leaderboard" class="space-y-2 max-h-96 overflow-y-auto">
+        <div class="text-sm text-slate-400 text-center py-8">等待學生連線加入比賽中...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       4. 答題彈窗（完整保留 26 題電路題庫 + 3 秒超級藍色氮氣計時）
+       ===================================================================== -->
+  <div id="quiz-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-3">
+    <div class="gold-panel rounded-3xl p-5 md:p-6 max-w-xl w-full space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <span id="quiz-label" class="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black">⚡ 啟動行駛答題</span>
+        <span id="quiz-timer" class="text-sm font-black text-emerald-300 px-3 py-1 rounded-full bg-slate-950 border border-emerald-500/40">⏱️ 0.0 秒</span>
+      </div>
+      <div id="quiz-subhint" class="text-xs text-amber-200/85 font-bold"></div>
+      <h3 id="quiz-question" class="text-lg md:text-xl font-black text-white leading-snug bg-slate-950/75 p-4 rounded-2xl border border-amber-500/30">
+        題目載入中...
+      </h3>
+      <div id="quiz-options" class="grid grid-cols-1 gap-2.5"></div>
+      <div id="quiz-feedback" class="hidden text-center text-sm font-black p-3 rounded-xl"></div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       5. 3 圈衝線頒獎台彈窗
+       ===================================================================== -->
+  <div id="result-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="gold-panel rounded-3xl p-6 max-w-lg w-full text-center space-y-4">
+      <div class="text-5xl">🏆</div>
+      <h2 id="result-title" class="text-2xl md:text-3xl font-black text-amber-300">比賽結束！衝線頒獎台</h2>
+      <p id="result-subtitle" class="text-xs text-amber-100/80">完成 3 圈 3D 環狀賽道！</p>
+      <div id="result-ranking" class="space-y-2 text-left"></div>
+      <div class="flex gap-2 pt-2">
+        <button type="button" onclick="restartCurrentMode()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black hover:brightness-110">
+          🔄 再比一場
+        </button>
+        <button type="button" onclick="returnToLobby()" class="flex-1 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white font-black hover:bg-slate-700">
+          🏠 返回大廳
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       6. QR Code 放大投影彈窗
+       ===================================================================== -->
+  <div id="qr-zoom-modal" onclick="if (event.target === this) closeQrZoomModal();" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-4">
+    <div class="gold-panel rounded-3xl p-6 max-w-md w-full text-center space-y-4 relative">
+      <button type="button" onclick="closeQrZoomModal()" class="absolute top-3 right-3 px-3 py-1 rounded-full bg-slate-800 hover:bg-slate-700 border border-amber-500/40 text-amber-200 text-xs font-black transition">
+        關閉 ✕
+      </button>
+      <h2 id="qr-zoom-title" class="text-xl md:text-2xl font-black text-amber-300 pt-2">掃碼進入遊戲大廳</h2>
+      <div class="flex justify-center">
+        <div id="qr-zoom-container" class="bg-white p-4 rounded-2xl inline-block shadow-2xl"></div>
+      </div>
+      <p id="qr-zoom-url" class="text-xs text-amber-100/80 break-all bg-slate-950/70 border border-amber-500/30 rounded-xl px-3 py-2 font-mono"></p>
+    </div>
+  </div>
+
+  <script>
+    /* =====================================================================
+       1. 國小自然・電路單元完整 26 題題庫（一字不改保留）
+       ===================================================================== */
+    const QUIZ_BANK = [
+      { q: "連接電池、電線與燈泡形成完整迴路，使燈泡發亮的電路稱為？", options: ["斷路", "通路", "短路", "開路"], ans: 1 },
+      { q: "乾電池凸起的一端代表哪一個電極？", options: ["負極（－）", "正極（＋）", "中性極", "接地極"], ans: 1 },
+      { q: "乾電池平平的一端代表哪一個電極？", options: ["正極（＋）", "負極（－）", "無極性", "雙極"], ans: 1 },
+      { q: "小燈泡的哪兩個部位必須分別接上電線，才有機會形成通路？", options: ["玻璃罩與燈絲", "螺紋金屬體與底部接點", "塑膠套與金屬夾", "兩個玻璃罩"], ans: 1 },
+      { q: "把電線、電池和燈泡連接後，燈泡不會發亮，這時的電路稱為？", options: ["通路", "斷路", "串聯", "並聯"], ans: 1 },
+      { q: "如果燈泡不會亮，下列哪一項不是可能的檢查方向？", options: ["電池是否沒電", "電線是否鬆脫", "燈泡是否燒壞", "教室窗戶是否打開"], ans: 3 },
+      { q: "容易讓電流通過的物質，在自然課上稱為什麼？", options: ["導體", "絕緣體", "發光體", "磁性體"], ans: 0 },
+      { q: "不容易讓電流通過的物質，在自然課上稱為什麼？", options: ["導體", "絕緣體", "導電體", "金屬體"], ans: 1 },
+      { q: "下列哪一種物品屬於「電的導體」？", options: ["塑膠尺", "橡皮擦", "鐵釘", "木頭筷子"], ans: 2 },
+      { q: "下列哪一種物品屬於「電的絕緣體」？", options: ["迴紋針", "鋁罐", "銅片", "玻璃杯"], ans: 3 },
+      { q: "電線外面包覆一層塑膠皮的主要原因是什麼？", options: ["讓電線更漂亮", "防止觸電，起絕緣保護作用", "增加電流大小", "讓電線變重"], ans: 1 },
+      { q: "電線裡面通常使用哪一種金屬來導電？", options: ["銅", "塑膠", "橡膠", "木頭"], ans: 0 },
+      { q: "兩個以上的電池，將一個的正極接另一個的負極，這種接法稱為？", options: ["電池並聯", "電池串聯", "燈泡並聯", "短路"], ans: 1 },
+      { q: "兩個以上的電池，正極接正極、負極接負極，這種接法稱為？", options: ["電池並聯", "電池串聯", "燈泡串聯", "斷路"], ans: 0 },
+      { q: "燈泡數量不變時，「電池串聯」會讓燈泡的亮度如何變化？", options: ["變暗", "變亮", "完全不亮", "沒有變化"], ans: 1 },
+      { q: "燈泡數量不變時，「電池並聯」與單顆電池相比，燈泡亮度會？", options: ["變亮很多", "變得很暗", "亮度差不多", "立刻燒壞"], ans: 2 },
+      { q: "把兩個燈泡頭尾相接連在同一條電路上，這種接法稱為？", options: ["燈泡並聯", "燈泡串聯", "電池串聯", "開關並聯"], ans: 1 },
+      { q: "電池數量不變時，「燈泡串聯」會讓燈泡的亮度如何變化？", options: ["變暗", "變亮", "立刻爆炸", "沒有變化"], ans: 0 },
+      { q: "在「燈泡串聯」的電路中，如果其中一顆燈泡鬆脫或燒壞，另一顆燈泡會？", options: ["變得更亮", "繼續保持一樣亮", "跟著熄滅", "開始閃爍"], ans: 2 },
+      { q: "把兩個燈泡各自用電線並排連接到電池兩端，這種接法稱為？", options: ["燈泡並聯", "燈泡串聯", "電池並聯", "電池串聯"], ans: 0 },
+      { q: "在「燈泡並聯」的電路中，如果其中一顆燈泡壞掉，另一顆燈泡會？", options: ["跟著熄滅", "依然會發亮", "立刻燒壞", "變成紅色"], ans: 1 },
+      { q: "電池數量不變時，「燈泡並聯」的亮度與單顆燈泡相比？", options: ["差不多亮", "暗非常多", "完全不亮", "亮五倍"], ans: 0 },
+      { q: "家裡的電燈、電視、電風扇通常是採用哪一種連接方式？", options: ["串聯", "並聯", "斷路", "短路"], ans: 1 },
+      { q: "製作簡易「開關」時，必須使用哪種材料才能控制電路通與斷？", options: ["全部用塑膠", "導體搭配絕緣體", "全部用棉花", "全部用紙片"], ans: 1 },
+      { q: "當開關按下形成「通路」時，電燈會有什麼反應？", options: ["熄滅", "發亮", "變冷", "斷裂"], ans: 1 },
+      { q: "當開關打開形成「斷路」時，電燈會有什麼反應？", options: ["發亮", "熄滅", "變超亮", "發出聲音"], ans: 1 }
+    ];
+
+    /* =====================================================================
+       2. 4 位專屬奇幻角色設定 & SVG 預覽 & 4 條不重疊起跑車道
+       ===================================================================== */
+    const AVATAR_NAMES = ["太陽金獅王", "藍海豚法師", "烈焰紅狐俠", "翠竹熊武者"];
+    const PLAYER_COLORS = ["#f59e0b", "#38bdf8", "#f43f5e", "#10b981"];
+    const PLAYER_HEX = [0xf59e0b, 0x38bdf8, 0xf43f5e, 0x10b981];
+    const START_LANES = [-6.0, -2.0, 2.0, 6.0];
+    const TOTAL_LAPS = 3;
+    const ITEM_DEFS = {
+      banana:  { id: "banana",  icon: "🍌", name: "香蕉皮" },
+      missile: { id: "missile", icon: "🚀", name: "追蹤飛彈" },
+      shield:  { id: "shield",  icon: "🛡️", name: "保護罩" }
+    };
+    let selectedAvatarIdx = 0;
+
+    function selectLobbyAvatar(idx) {
+      const safeIdx = Math.max(0, Math.min(3, Number(idx) || 0));
+      selectedAvatarIdx = safeIdx;
+      document.querySelectorAll("#lobby-avatar-grid .avatar-select-card").forEach((card) => {
+        const cIdx = Number(card.getAttribute("data-avatar-idx"));
+        const badge = card.querySelector(".avatar-selected-badge");
+        const isSelected = cIdx === safeIdx;
+        card.classList.toggle("border-yellow-300", isSelected);
+        card.classList.toggle("bg-amber-500/20", isSelected);
+        card.classList.toggle("shadow-[0_0_16px_rgba(251,191,36,0.45)]", isSelected);
+        card.classList.toggle("border-slate-700", !isSelected);
+        card.classList.toggle("bg-slate-900/70", !isSelected);
+        if (badge) badge.classList.toggle("hidden", !isSelected);
+      });
+      const label = document.getElementById("selected-avatar-label");
+      if (label) label.textContent = `已選：${AVATAR_NAMES[safeIdx]}`;
+      if (typeof SFX !== "undefined" && SFX.dice) SFX.dice();
+    }
+
+    function getPlayerAvatarSVG(index, color) {
+      const idx = ((index % 4) + 4) % 4;
+      if (idx === 0) {
+        return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+          <path d="M12,45 Q6,56 10,64 Q32,66 54,64 Q58,56 52,45 Z" fill="#991b1b" stroke="#f59e0b" stroke-width="1.5"/>
+          <circle cx="16" cy="46" r="6" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>
+          <circle cx="48" cy="46" r="6" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>
+          <rect x="20" y="44" width="24" height="22" rx="6" fill="#d97706" stroke="#f59e0b" stroke-width="1.5"/>
+          <polygon points="26,50 38,50 32,60" fill="#fef08a"/>
+          <path d="M12,28 Q8,12 18,10 Q22,4 32,8 Q42,4 46,10 Q56,12 52,28 Q48,38 32,38 Q16,38 12,28 Z" fill="#f59e0b" stroke="#b45309" stroke-width="1.5"/>
+          <circle cx="32" cy="22" r="10" fill="#fef08a"/>
+          <polygon points="32,8 28,14 36,14" fill="#ef4444"/>
+          <circle cx="28" cy="21" r="2" fill="#000"/><circle cx="36" cy="21" r="2" fill="#000"/>
+        </svg>`;
+      } else if (idx === 1) {
+        return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+          <path d="M14,46 L50,46 L48,64 L16,64 Z" fill="#1e3a8a" stroke="#38bdf8" stroke-width="1.5"/>
+          <circle cx="32" cy="30" r="11" fill="#fbcfe8"/>
+          <circle cx="28" cy="29" r="2" fill="#000"/><circle cx="36" cy="29" r="2" fill="#000"/>
+          <path d="M12,23 Q16,8 32,4 Q48,8 52,23 Q32,24 12,23 Z" fill="#1e40af" stroke="#38bdf8" stroke-width="1.5"/>
+          <polygon points="32,12 34,16 30,16" fill="#fbbf24"/>
+        </svg>`;
+      } else if (idx === 2) {
+        return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+          <path d="M12,45 Q4,56 10,64 Q32,66 54,64 Q60,56 52,45 Z" fill="#b91c1c" stroke="#f43f5e" stroke-width="1.5"/>
+          <path d="M14,24 C14,10 50,10 50,24 C50,36 14,36 14,24 Z" fill="#dc2626" stroke="#f43f5e" stroke-width="1.5"/>
+          <polygon points="15,16 6,4 20,12" fill="#ea580c"/><polygon points="49,16 58,4 44,12" fill="#ea580c"/>
+          <circle cx="32" cy="27" r="9" fill="#ffedd5"/>
+          <circle cx="28" cy="26" r="2" fill="#000"/><circle cx="36" cy="26" r="2" fill="#000"/>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 64 72" class="token-avatar-svg" style="--glow-color:${color}">
+        <path d="M16,46 L48,46 L46,65 L18,65 Z" fill="#065f46" stroke="#10b981" stroke-width="1.5"/>
+        <circle cx="32" cy="25" r="13" fill="#ffffff" stroke="#111827" stroke-width="2"/>
+        <circle cx="20" cy="14" r="5" fill="#111827"/><circle cx="44" cy="14" r="5" fill="#111827"/>
+        <ellipse cx="26" cy="23" rx="4" ry="5" fill="#111827"/><ellipse cx="38" cy="23" rx="4" ry="5" fill="#111827"/>
+        <circle cx="26" cy="23" r="1.5" fill="#fff"/><circle cx="38" cy="23" r="1.5" fill="#fff"/>
+        <path d="M18,17 Q32,14 46,17" stroke="#10b981" stroke-width="3" fill="none"/>
+      </svg>`;
+    }
+
+    /* =====================================================================
+       3. Web Audio 合成音效
+       ===================================================================== */
+    let audioCtx = null;
+    let isMuted = false;
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+    }
+    function playTone(freq, dur = 0.12, type = "triangle", vol = 0.12, delay = 0) {
+      if (isMuted) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime + delay);
+      osc.stop(audioCtx.currentTime + delay + dur);
+    }
+    const SFX = {
+      dice:    () => { playTone(480, 0.05, "sine", 0.07); },
+      correct: () => { playTone(523, 0.1, "triangle", 0.12); playTone(659, 0.1, "triangle", 0.12, 0.08); playTone(784, 0.15, "triangle", 0.14, 0.15); },
+      wrong:   () => { playTone(220, 0.15, "sawtooth", 0.11); playTone(165, 0.22, "sawtooth", 0.11, 0.1); },
+      boost:   () => { playTone(380, 0.12, "sawtooth", 0.09); playTone(560, 0.15, "triangle", 0.12, 0.06); playTone(820, 0.24, "sine", 0.12, 0.12); },
+      super:   () => { playTone(520, 0.1, "sawtooth", 0.1); playTone(780, 0.12, "triangle", 0.12, 0.06); playTone(1046, 0.26, "sine", 0.14, 0.12); },
+      cash:    () => { playTone(880, 0.08, "sine", 0.11); playTone(1174, 0.14, "sine", 0.13, 0.07); },
+      item:    () => { playTone(660, 0.08, "sine", 0.1); playTone(880, 0.08, "sine", 0.1, 0.07); playTone(1174, 0.14, "triangle", 0.12, 0.14); },
+      slip:    () => { playTone(440, 0.08, "sawtooth", 0.1); playTone(300, 0.1, "sawtooth", 0.1, 0.07); playTone(180, 0.2, "sawtooth", 0.12, 0.14); },
+      shield:  () => { playTone(740, 0.15, "sine", 0.1); playTone(988, 0.22, "sine", 0.12, 0.08); },
+      missile: () => { playTone(280, 0.12, "square", 0.09); playTone(190, 0.25, "sawtooth", 0.12, 0.09); },
+      splash:  () => { playTone(620, 0.09, "sine", 0.11); playTone(920, 0.14, "triangle", 0.11, 0.05); playTone(440, 0.2, "sine", 0.09, 0.11); },
+      win:     () => { [523, 659, 784, 1046].forEach((f, i) => playTone(f, 0.22, "triangle", 0.13, i * 0.1)); }
+    };
+    function toggleMute() {
+      isMuted = !isMuted;
+      document.getElementById("btn-mute").innerText = isMuted ? "🔇 已靜音" : "🔊 音效開";
+    }
+
+    /* =====================================================================
+       4. 全域狀態與 MQTT 連線（支援 file:/// 桌面檔案與晚進房自動同步）
+       ===================================================================== */
+    let mqttClient = null;
+    let isConnected = false;
+    let roomCode = "";
+    let myId = "p_" + Math.random().toString(36).slice(2, 8);
+    let myName = "閃電車手";
+    let currentRole = "student";
+    let gameMode = "ai";
+    let players = [];
+    let bananas = [];
+    let missiles = [];
+    let itemBoxes = [];
+    let gameEnded = false;
+    let raceElapsedSec = 0;
+    let quizTimerInterval = null;
+    let quizStartTime = 0;
+    let pendingQuiz = null;
+    let syncTimer = 0;
+    const teacherPlayers = {};
+
+    // 輸入控制（左/右轉向 + 手動油門加速/煞車）
+    const keys = { left: false, right: false, up: false, down: false };
+
+    function isSandboxPreview() {
+      const proto = window.location.protocol || "";
+      return proto === "about:" || proto === "blob:" || proto === "data:";
+    }
+
+    function updateConnBadge(text, cls = "text-amber-200") {
+      ["global-conn-badge", "t-conn-status"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.innerText = text;
+          el.className = el.className.replace(/text-\w+-\d+/g, "") + " " + cls;
+        }
+      });
+    }
+
+    function initMqtt(room, onReady) {
+      roomCode = (room || "").trim();
+      if (!roomCode) {
+        isConnected = false;
+        updateConnBadge("🟡 單機離線模式", "text-amber-300");
+        if (onReady) onReady();
+        return;
+      }
+      if (isSandboxPreview()) {
+        isConnected = false;
+        updateConnBadge("🟡 預覽單機模式", "text-amber-300");
+        if (onReady) onReady();
+        return;
+      }
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (e) {}
+        mqttClient = null;
+      }
+      updateConnBadge("🟡 連線中...", "text-amber-200");
+      try {
+        const client = mqtt.connect("wss://broker.emqx.io:8084/mqtt", {
+          clientId: "ck3d_" + myId + "_" + Math.floor(Math.random() * 999),
+          reconnectPeriod: 2500,
+          clean: true
+        });
+        mqttClient = client;
+        client.on("connect", () => {
+          isConnected = true;
+          updateConnBadge("🟢 已連線房號 " + roomCode, "text-emerald-300");
+          client.subscribe(`circuit_kart3d/${roomCode}/#`);
+          if (onReady) onReady();
+        });
+        client.on("offline", () => {
+          isConnected = false;
+          updateConnBadge("🟡 重新連線中...", "text-amber-300");
+        });
+        client.on("message", (topic, payload) => {
+          try {
+            handleMqttMessage(topic, JSON.parse(payload.toString()));
+          } catch (e) {}
+        });
+      } catch (err) {
+        isConnected = false;
+        updateConnBadge("🟡 離線單機模式", "text-amber-300");
+        if (onReady) onReady();
+      }
+    }
+
+    function broadcastAction(payload) {
+      if (gameMode === "online" && mqttClient && isConnected) {
+        mqttClient.publish(`circuit_kart3d/${roomCode}/action`, JSON.stringify({ ...payload, senderId: myId }));
+      }
+      sendTeacherHeartbeat();
+    }
+
+    function sendTeacherHeartbeat() {
+      if (!mqttClient || !isConnected || currentRole !== "student") return;
+      const me = players.find(p => p.id === myId);
+      if (!me) return;
+      mqttClient.publish(`circuit_kart3d/${roomCode}/teacher`, JSON.stringify({
+        id: me.id, name: me.name,
+        totalU: me.totalU,
+        lap: Math.min(TOTAL_LAPS, Math.floor(me.totalU) + 1),
+        correct: me.correct, wrong: me.wrong, lastSeen: Date.now()
+      }));
+    }
+
+    function handleMqttMessage(topic, msg) {
+      const base = `circuit_kart3d/${roomCode}/`;
+      if (topic === base + "teacher") {
+        teacherPlayers[msg.id] = { ...msg, lastSeen: Date.now() };
+        if (currentRole === "teacher") renderTeacherDashboard();
+        return;
+      }
+      if (topic === base + "action" && gameMode === "online" && !gameEnded) {
+        if (msg.senderId === myId) return;
+        applyRemoteAction(msg);
+      }
+    }
+
+    function assignStartLanes() {
+      if (gameMode !== "online") return;
+      const sortedIds = players.map(p => p.id).sort();
+      players.forEach(p => {
+        if (p.totalU < 0.005 && p.driveTimer <= 0) {
+          const laneIdx = sortedIds.indexOf(p.id);
+          if (laneIdx >= 0) {
+            p.lateral = START_LANES[laneIdx % START_LANES.length];
+          }
+        }
+      });
+    }
+
+    function applyRemoteAction(msg) {
+      if (msg.type === "join") {
+        if (!players.find(p => p.id === msg.player.id) && players.length < 4) {
+          const laneIdx = players.length;
+          const idx = msg.player.avatarIdx ?? laneIdx;
+          const p = {
+            ...msg.player,
+            totalU: Number.isFinite(Number(msg.player.totalU)) ? Number(msg.player.totalU) : 0,
+            lateral: START_LANES[laneIdx % START_LANES.length],
+            color: PLAYER_COLORS[idx % 4],
+            hex: PLAYER_HEX[idx % 4],
+            isAI: false,
+            baseSpeed: 0.042,
+            currentSpeed: 0,
+            driveTimer: 0, superNitroCount: 0,
+            boostTimer: 0, superBoost: false, shieldTimer: 0, spinTimer: 0,
+            heldItem: null, finished: false, finishTime: null, meshData: null,
+            splashCooldown: 0
+          };
+          players.push(p);
+          if (scene) p.meshData = createKartMesh(p.hex, idx);
+          assignStartLanes();
+          showToast(`👋 ${p.name} 加入了賽道！`);
+        }
+      } else if (msg.type === "sync") {
+        let p = players.find(x => x.id === msg.id);
+        if (!p && players.length < 4) {
+          const laneIdx = players.length;
+          const idx = msg.avatarIdx ?? laneIdx;
+          p = {
+            id: msg.id,
+            name: msg.name || "遠端車手",
+            avatarIdx: idx,
+            color: PLAYER_COLORS[idx % 4],
+            hex: PLAYER_HEX[idx % 4],
+            isAI: false,
+            totalU: Number.isFinite(Number(msg.totalU)) ? Number(msg.totalU) : 0,
+            lateral: Number.isFinite(Number(msg.lateral)) ? Number(msg.lateral) : START_LANES[laneIdx % START_LANES.length],
+            baseSpeed: 0.042,
+            currentSpeed: 0,
+            driveTimer: msg.driveTimer || 0,
+            superNitroCount: 0,
+            boostTimer: msg.boostTimer || 0,
+            superBoost: !!msg.superBoost,
+            shieldTimer: msg.shieldTimer || 0,
+            spinTimer: msg.spinTimer || 0,
+            heldItem: null,
+            correct: msg.correct || 0,
+            wrong: msg.wrong || 0,
+            finished: false,
+            finishTime: null,
+            meshData: null,
+            splashCooldown: 0
+          };
+          if (scene) p.meshData = createKartMesh(p.hex, p.avatarIdx);
+          players.push(p);
+          showToast(`👋 ${p.name} 加入了賽道！`);
+        }
+        if (p) {
+          if (msg.name) p.name = msg.name;
+          const safeU = Number(msg.totalU);
+          if (Number.isFinite(safeU)) p.totalU = safeU;
+          const safeLat = Number(msg.lateral);
+          if (Number.isFinite(safeLat)) p.lateral = safeLat;
+          const safeDrive = Number(msg.driveTimer);
+          p.driveTimer = Number.isFinite(safeDrive) ? safeDrive : 0;
+          p.boostTimer = msg.boostTimer || 0;
+          p.superBoost = !!msg.superBoost;
+          p.shieldTimer = msg.shieldTimer || 0;
+          p.spinTimer = msg.spinTimer || 0;
+          p.correct = msg.correct || 0;
+          p.wrong = msg.wrong || 0;
+        }
+        assignStartLanes();
+      } else if (msg.type === "banana") {
+        spawnBanana(msg.u, msg.lateral, msg.ownerId, msg.id);
+        showToast(`🍌 ${msg.ownerName} 丟下了一顆香蕉皮！`);
+      } else if (msg.type === "missile") {
+        if (msg.targetId === myId) {
+          const me = players.find(x => x.id === myId);
+          hitPlayerWithAttack(me, "🚀 追蹤飛彈", 2.4);
+        }
+        showToast(`🚀 ${msg.fromName} 發射了追蹤飛彈！`);
+      } else if (msg.type === "finish") {
+        const p = players.find(x => x.id === msg.id);
+        if (p && !p.finished) {
+          p.finished = true;
+          p.finishTime = msg.finishTime;
+          checkGameEnd();
+        }
+      }
+    }
+
+    function showToast(text, cls = "from-purple-600/95 via-fuchsia-600/95 to-indigo-600/95 border-amber-300") {
+      const box = document.getElementById("toast-container");
+      if (!box) return;
+      const el = document.createElement("div");
+      el.className = `toast-banner px-5 py-2 rounded-full bg-gradient-to-r ${cls} border-2 text-white font-black text-sm md:text-base shadow-2xl whitespace-nowrap`;
+      el.innerText = text;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 2700);
+    }
+
+    function spawnFloatText(text, color = "#fde047") {
+      const div = document.createElement("div");
+      div.className = "float-pop text-xl md:text-2xl";
+      div.style.color = color;
+      div.style.left = "50%";
+      div.style.top = "44%";
+      div.innerText = text;
+      document.body.appendChild(div);
+      setTimeout(() => div.remove(), 1200);
+    }
+
+    function formatRaceTime(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(Math.floor(sec % 60)).padStart(2, "0");
+      const ms = String(Math.floor((sec % 1) * 1000)).padStart(3, "0");
+      return `${m}:${s}.${ms}`;
+    }
+
+    /* =====================================================================
+       5. Three.js 3D 跑跑卡丁車賽道引擎（超長髮夾彎＋跳台＋巨型瀑布穿越）
+       ===================================================================== */
+    let scene, camera, renderer, trackCurve;
+    let waterfallTex = null;
+    let waterfallMistRings = [];
+    const TRACK_HALF_WIDTH = 10.5;
+    const TRACK_SEGMENTS = 280;
+    const WATERFALL_U = 0.56;
+    const JUMP_START_U = 0.525;
+    const JUMP_END_U = 0.595;
+    let rafId = null;
+    let lastFrameTime = 0;
+
+    function initThreeEngine() {
+      const canvas = document.getElementById("race-canvas");
+      if (!renderer) {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        window.addEventListener("resize", onThreeResize);
+      }
+
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x52b6f6);
+      scene.fog = new THREE.Fog(0x7dd3fc, 130, 440);
+
+      camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 650);
+
+      // 燈光：明亮陽光 + 天空/草地環境光
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x4ade80, 0.95);
+      scene.add(hemi);
+      const sun = new THREE.DirectionalLight(0xfffbeb, 0.9);
+      sun.position.set(110, 180, 80);
+      scene.add(sun);
+
+      // 建立更長、更刺激的封閉賽道曲線：起點直線 → 東側髮夾 S 彎 → 高速坡道跳台 → 巨型瀑布 → 西側急髮夾彎
+      const pts = [
+        new THREE.Vector3(0, 0, -140),       // 0.00 起終點直線
+        new THREE.Vector3(75, 0, -142),
+        new THREE.Vector3(145, 0, -128),
+        new THREE.Vector3(195, 1, -78),      // 東側髮夾 S 彎開始
+        new THREE.Vector3(142, 1.5, -36),
+        new THREE.Vector3(208, 2, 12),
+        new THREE.Vector3(198, 2.5, 86),     // S 彎出彎加速
+        new THREE.Vector3(140, 2, 148),
+        new THREE.Vector3(72, 4, 178),       // 上坡準備衝跳台
+        new THREE.Vector3(18, 9.5, 165),     // 跳台爬升
+        new THREE.Vector3(-24, 13.0, 142),   // 跳台高點（飛越巨型瀑布！）
+        new THREE.Vector3(-68, 7.5, 125),    // 瀑布另一側俯衝
+        new THREE.Vector3(-124, 2, 148),     // 落地緩衝彎
+        new THREE.Vector3(-188, 1.5, 118),
+        new THREE.Vector3(-206, 1, 52),      // 西側急髮夾彎開始
+        new THREE.Vector3(-148, 0.5, 8),
+        new THREE.Vector3(-204, 0.5, -48),
+        new THREE.Vector3(-175, 0, -112),    // 急髮夾彎出彎
+        new THREE.Vector3(-108, 0, -140)     // 回到起點直線
+      ];
+      trackCurve = new THREE.CatmullRomCurve3(pts, true, "catmullrom", 0.45);
+
+      // 大片明亮草地
+      const grassGeo = new THREE.PlaneGeometry(1400, 1400);
+      const grassMat = new THREE.MeshLambertMaterial({ color: 0x4ade80 });
+      const grass = new THREE.Mesh(grassGeo, grassMat);
+      grass.rotation.x = -Math.PI / 2;
+      grass.position.y = -0.15;
+      scene.add(grass);
+
+      buildTrackSurface();
+      buildTrackDecor();
+      buildClouds();
+      buildStartGantry();
+      buildWaterfall();
+      buildItemBoxes();
+    }
+
+    function onThreeResize() {
+      if (!camera || !renderer) return;
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function getTrackFrame(u) {
+      const safeU = Number.isFinite(u) ? u : 0;
+      const wrapped = ((safeU % 1) + 1) % 1;
+      const pos = (trackCurve && trackCurve.getPointAt(wrapped)) ? trackCurve.getPointAt(wrapped) : new THREE.Vector3(0, 0, -140);
+      const tan = (trackCurve && trackCurve.getTangentAt(wrapped)) ? trackCurve.getTangentAt(wrapped).normalize() : new THREE.Vector3(1, 0, 0);
+      const right = new THREE.Vector3().crossVectors(tan, new THREE.Vector3(0, 1, 0)).normalize();
+      return { pos, tan, right };
+    }
+
+    function buildTrackSurface() {
+      const positions = [];
+      const uvs = [];
+      const indices = [];
+
+      for (let i = 0; i <= TRACK_SEGMENTS; i++) {
+        const u = i / TRACK_SEGMENTS;
+        const { pos, right } = getTrackFrame(u);
+        const L = pos.clone().addScaledVector(right, -TRACK_HALF_WIDTH);
+        const R = pos.clone().addScaledVector(right, TRACK_HALF_WIDTH);
+        positions.push(L.x, pos.y + 0.02, L.z, R.x, pos.y + 0.02, R.z);
+        uvs.push(0, i * 0.25, 1, i * 0.25);
+        if (i < TRACK_SEGMENTS) {
+          const base = i * 2;
+          indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+        }
+      }
+
+      const roadGeo = new THREE.BufferGeometry();
+      roadGeo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+      roadGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      roadGeo.setIndex(indices);
+      roadGeo.computeVertexNormals();
+
+      const texCanvas = document.createElement("canvas");
+      texCanvas.width = 512;
+      texCanvas.height = 256;
+      const ctx = texCanvas.getContext("2d");
+      ctx.fillStyle = "#c28e5c";
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.fillStyle = "#a87648";
+      ctx.fillRect(0, 0, 48, 256);
+      ctx.fillRect(464, 0, 48, 256);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(50, 0, 10, 256);
+      ctx.fillRect(452, 0, 10, 256);
+      ctx.fillStyle = "rgba(255,255,255,0.72)";
+      ctx.fillRect(250, 20, 12, 110);
+
+      const roadTex = new THREE.CanvasTexture(texCanvas);
+      roadTex.wrapS = THREE.RepeatWrapping;
+      roadTex.wrapT = THREE.RepeatWrapping;
+
+      const roadMat = new THREE.MeshLambertMaterial({ map: roadTex, side: THREE.DoubleSide });
+      const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+      scene.add(roadMesh);
+
+      const curbGeo = new THREE.BoxGeometry(1.1, 0.35, 3.8);
+      const curbRed = new THREE.MeshLambertMaterial({ color: 0xef4444 });
+      const curbWhite = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      const bannerColors = [0x3b82f6, 0xf59e0b, 0xec4899, 0x10b981, 0x8b5cf6];
+      const bannerMats = bannerColors.map(c => new THREE.MeshLambertMaterial({ color: c }));
+      const bannerGeo = new THREE.BoxGeometry(0.45, 2.2, 6.2);
+
+      for (let i = 0; i < TRACK_SEGMENTS; i += 2) {
+        const u = i / TRACK_SEGMENTS;
+        const { pos, tan, right } = getTrackFrame(u);
+        const angle = Math.atan2(tan.x, tan.z);
+        const mat = (i % 4 === 0) ? curbRed : curbWhite;
+
+        [-1, 1].forEach(side => {
+          const curb = new THREE.Mesh(curbGeo, mat);
+          curb.position.copy(pos).addScaledVector(right, side * (TRACK_HALF_WIDTH + 0.55));
+          curb.position.y = pos.y + 0.17;
+          curb.rotation.y = angle;
+          scene.add(curb);
+
+          if (i % 6 === 0) {
+            const bMat = bannerMats[(i / 6 + (side > 0 ? 1 : 0)) % bannerMats.length];
+            const banner = new THREE.Mesh(bannerGeo, bMat);
+            banner.position.copy(pos).addScaledVector(right, side * (TRACK_HALF_WIDTH + 2.3));
+            banner.position.y = pos.y + 1.1;
+            banner.rotation.y = angle;
+            scene.add(banner);
+          }
+        });
+      }
+    }
+
+    function buildTrackDecor() {
+      const trunkGeo = new THREE.CylinderGeometry(0.45, 0.65, 3.5, 6);
+      const trunkMat = new THREE.MeshLambertMaterial({ color: 0x78350f });
+      const crownGeo = new THREE.ConeGeometry(2.8, 6.5, 7);
+      const crownMat = new THREE.MeshLambertMaterial({ color: 0x16a34a });
+
+      for (let i = 0; i < 64; i++) {
+        const u = i / 64;
+        if (Math.abs(u - WATERFALL_U) < 0.04) continue;
+        const { pos, right } = getTrackFrame(u);
+        const side = i % 2 === 0 ? 1 : -1;
+        const dist = TRACK_HALF_WIDTH + 9 + (i % 5) * 4.5;
+        const tx = pos.x + right.x * side * dist;
+        const tz = pos.z + right.z * side * dist;
+
+        const group = new THREE.Group();
+        const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+        trunk.position.y = 1.75;
+        const crown = new THREE.Mesh(crownGeo, crownMat);
+        crown.position.y = 5.4;
+        group.add(trunk, crown);
+        group.position.set(tx, 0, tz);
+        scene.add(group);
+      }
+    }
+
+    function buildClouds() {
+      const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      for (let i = 0; i < 22; i++) {
+        const c = new THREE.Group();
+        for (let j = 0; j < 3; j++) {
+          const puff = new THREE.Mesh(new THREE.SphereGeometry(6 + j * 1.8, 8, 8), cloudMat);
+          puff.position.set((j - 1) * 7, (j % 2) * 2.0, 0);
+          c.add(puff);
+        }
+        c.position.set((Math.random() - 0.5) * 520, 68 + Math.random() * 28, (Math.random() - 0.5) * 460);
+        scene.add(c);
+      }
+    }
+
+    function buildStartGantry() {
+      const { pos, tan } = getTrackFrame(0);
+      const angle = Math.atan2(tan.x, tan.z);
+      const gantry = new THREE.Group();
+      gantry.position.copy(pos);
+      gantry.rotation.y = angle;
+
+      const pillarGeo = new THREE.BoxGeometry(1.4, 9.5, 1.4);
+      const pillarMat = new THREE.MeshLambertMaterial({ color: 0xf59e0b });
+      const leftP = new THREE.Mesh(pillarGeo, pillarMat);
+      leftP.position.set(-(TRACK_HALF_WIDTH + 0.6), 4.75, 0);
+      const rightP = new THREE.Mesh(pillarGeo, pillarMat);
+      rightP.position.set(TRACK_HALF_WIDTH + 0.6, 4.75, 0);
+
+      const checkCanvas = document.createElement("canvas");
+      checkCanvas.width = 256;
+      checkCanvas.height = 64;
+      const ctx = checkCanvas.getContext("2d");
+      for (let x = 0; x < 16; x++) {
+        for (let y = 0; y < 4; y++) {
+          ctx.fillStyle = (x + y) % 2 === 0 ? "#ffffff" : "#0f172a";
+          ctx.fillRect(x * 16, y * 16, 16, 16);
+        }
+      }
+      const checkTex = new THREE.CanvasTexture(checkCanvas);
+      const beam = new THREE.Mesh(
+        new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 2.6, 2.2, 1.2),
+        new THREE.MeshBasicMaterial({ map: checkTex })
+      );
+      beam.position.set(0, 8.8, 0);
+
+      const lineMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2, 2.4),
+        new THREE.MeshBasicMaterial({ map: checkTex })
+      );
+      lineMesh.rotation.x = -Math.PI / 2;
+      lineMesh.position.y = 0.05;
+
+      gantry.add(leftP, rightP, beam, lineMesh);
+      scene.add(gantry);
+    }
+
+    // 建立巨型 3D 瀑布（兩側峭壁 + 動態向下流動的水幕 + 底部白浪水霧圈）
+    function buildWaterfall() {
+      waterfallMistRings = [];
+      const { pos, tan } = getTrackFrame(WATERFALL_U);
+      const angle = Math.atan2(tan.x, tan.z);
+
+      const wfGroup = new THREE.Group();
+      wfGroup.position.copy(pos);
+      wfGroup.rotation.y = angle;
+
+      // 兩側巨型岩石峭壁柱（向外退開，避免卡住追逐鏡頭）
+      const rockMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+      const mossMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+      [-1, 1].forEach(side => {
+        const cliff = new THREE.Mesh(new THREE.BoxGeometry(7, 36, 8), rockMat);
+        cliff.position.set(side * (TRACK_HALF_WIDTH + 8.5), 4, 0);
+        wfGroup.add(cliff);
+
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(7.8, 2.6, 9), mossMat);
+        cap.position.set(side * (TRACK_HALF_WIDTH + 8.5), 22.8, 0);
+        wfGroup.add(cap);
+      });
+
+      // 上方橫跨岩石拱門
+      const topArch = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF_WIDTH * 2 + 12, 6, 10), rockMat);
+      topArch.position.set(0, 20.5, 0);
+      wfGroup.add(topArch);
+
+      // 動態向下流動的半透明藍色瀑布水幕（CanvasTexture）
+      const wfCanvas = document.createElement("canvas");
+      wfCanvas.width = 256;
+      wfCanvas.height = 512;
+      const wctx = wfCanvas.getContext("2d");
+      const grad = wctx.createLinearGradient(0, 0, 256, 0);
+      grad.addColorStop(0, "rgba(14, 165, 233, 0.72)");
+      grad.addColorStop(0.5, "rgba(56, 189, 248, 0.62)");
+      grad.addColorStop(1, "rgba(14, 165, 233, 0.72)");
+      wctx.fillStyle = grad;
+      wctx.fillRect(0, 0, 256, 512);
+
+      // 白色水絲與泡沫條紋
+      for (let i = 0; i < 42; i++) {
+        wctx.fillStyle = i % 3 === 0 ? "rgba(255,255,255,0.68)" : "rgba(224,242,254,0.42)";
+        const x = Math.random() * 256;
+        const y = Math.random() * 512;
+        const w = 2 + Math.random() * 6;
+        const h = 40 + Math.random() * 90;
+        wctx.fillRect(x, y, w, h);
+      }
+      waterfallTex = new THREE.CanvasTexture(wfCanvas);
+      waterfallTex.wrapS = THREE.RepeatWrapping;
+      waterfallTex.wrapT = THREE.RepeatWrapping;
+
+      const curtainMat = new THREE.MeshBasicMaterial({
+        map: waterfallTex,
+        transparent: true,
+        opacity: 0.74,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const curtain = new THREE.Mesh(
+        new THREE.PlaneGeometry(TRACK_HALF_WIDTH * 2 + 12, 16),
+        curtainMat
+      );
+      curtain.position.set(0, 13.5, 0);
+      wfGroup.add(curtain);
+
+      // 底部水潭與白色浪花水霧圈
+      const poolMesh = new THREE.Mesh(
+        new THREE.CircleGeometry(TRACK_HALF_WIDTH + 9, 24),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+      );
+      poolMesh.rotation.x = -Math.PI / 2;
+      poolMesh.position.set(0, -11.5, 0);
+      wfGroup.add(poolMesh);
+
+      const mistMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.52,
+        side: THREE.DoubleSide
+      });
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(TRACK_HALF_WIDTH - 2 + i * 2.2, TRACK_HALF_WIDTH + 0.5 + i * 2.2, 24),
+          mistMat
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(0, 0.4 + i * 1.4, 0);
+        wfGroup.add(ring);
+        waterfallMistRings.push(ring);
+      }
+
+      scene.add(wfGroup);
+    }
+
+    function buildItemBoxes() {
+      itemBoxes = [];
+      const uStops = [0.10, 0.24, 0.38, 0.52, 0.66, 0.80, 0.92];
+      const lanes = [-5.5, 0, 5.5];
+
+      const boxCanvas = document.createElement("canvas");
+      boxCanvas.width = 128;
+      boxCanvas.height = 128;
+      const ctx = boxCanvas.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 128, 128);
+      grad.addColorStop(0, "#fde047");
+      grad.addColorStop(0.5, "#f59e0b");
+      grad.addColorStop(1, "#ec4899");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 10;
+      ctx.strokeRect(5, 5, 118, 118);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "900 84px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("?", 64, 68);
+      const boxTex = new THREE.CanvasTexture(boxCanvas);
+      const boxGeo = new THREE.BoxGeometry(2.0, 2.0, 2.0);
+      const boxMat = new THREE.MeshBasicMaterial({ map: boxTex });
+
+      uStops.forEach((u, si) => {
+        lanes.forEach((lat, li) => {
+          const { pos, right } = getTrackFrame(u);
+          const mesh = new THREE.Mesh(boxGeo, boxMat);
+          mesh.position.copy(pos).addScaledVector(right, lat);
+          mesh.position.y = pos.y + 1.6;
+          scene.add(mesh);
+          itemBoxes.push({ id: `${si}_${li}`, u, lateral: lat, baseY: pos.y, cooldown: 0, mesh });
+        });
+      });
+    }
+
+    function createKartMesh(hexColor, avatarIdx) {
+      const root = new THREE.Group();
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(2.1, 0.75, 3.2),
+        new THREE.MeshLambertMaterial({ color: hexColor })
+      );
+      body.position.y = 0.65;
+      root.add(body);
+
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 0.78, 3.25),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      stripe.position.y = 0.65;
+      root.add(stripe);
+
+      const wing = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 0.18, 0.55),
+        new THREE.MeshLambertMaterial({ color: 0x0f172a })
+      );
+      wing.position.set(0, 1.45, -1.45);
+      root.add(wing);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.42, 12);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+      const wheels = [];
+      [[-1.15, 0.45, 1.0], [1.15, 0.45, 1.0], [-1.15, 0.45, -1.0], [1.15, 0.45, -1.0]].forEach(([x, y, z]) => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(x, y, z);
+        root.add(w);
+        wheels.push(w);
+      });
+
+      const headColors = [0xfef08a, 0xfbcfe8, 0xffedd5, 0xffffff];
+      const head = new THREE.Mesh(
+        new THREE.SphereGeometry(0.68, 12, 12),
+        new THREE.MeshLambertMaterial({ color: headColors[avatarIdx % 4] })
+      );
+      head.position.set(0, 1.68, -0.1);
+      root.add(head);
+
+      const hat = new THREE.Mesh(
+        new THREE.ConeGeometry(0.58, 0.65, 8),
+        new THREE.MeshLambertMaterial({ color: hexColor })
+      );
+      hat.position.set(0, 2.38, -0.1);
+      root.add(hat);
+
+      const flame = new THREE.Mesh(
+        new THREE.ConeGeometry(0.55, 2.4, 8),
+        new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9 })
+      );
+      flame.rotation.x = -Math.PI / 2;
+      flame.position.set(0, 0.72, -2.7);
+      flame.visible = false;
+      root.add(flame);
+
+      const shield = new THREE.Mesh(
+        new THREE.SphereGeometry(2.3, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.34, wireframe: false })
+      );
+      shield.position.y = 1.2;
+      shield.visible = false;
+      root.add(shield);
+
+      scene.add(root);
+      return { root, wheels, flame, shield };
+    }
+
+    function spawnBanana(u, lateral, ownerId, id) {
+      const { pos, right } = getTrackFrame(u);
+      const mesh = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.ConeGeometry(0.65, 1.2, 6),
+        new THREE.MeshLambertMaterial({ color: 0xfacc15 })
+      );
+      body.position.y = 0.6;
+      mesh.add(body);
+      mesh.position.copy(pos).addScaledVector(right, lateral);
+      scene.add(mesh);
+      bananas.push({ id: id || ("b_" + Math.random()), u, lateral, ownerId, createdAt: Date.now(), mesh });
+    }
+
+    /* =====================================================================
+       6. 大廳控制與遊戲啟動
+       ===================================================================== */
+    function switchLobbyTab(role) {
+      currentRole = role;
+      const isStu = role === "student";
+      document.getElementById("tab-student").className = isStu
+        ? "py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 shadow"
+        : "py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition";
+      document.getElementById("tab-teacher").className = !isStu
+        ? "py-2.5 rounded-xl font-black text-sm md:text-base bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow"
+        : "py-2.5 rounded-xl font-black text-sm md:text-base text-amber-200 hover:bg-slate-800/70 transition";
+      document.getElementById("panel-student").classList.toggle("hidden", !isStu);
+      document.getElementById("panel-teacher").classList.toggle("hidden", isStu);
+      document.getElementById("student-name-group").classList.toggle("hidden", !isStu);
+    }
+
+    function showScreen(id) {
+      ["lobby-screen", "game-screen", "teacher-screen"].forEach(s => document.getElementById(s).classList.add("hidden"));
+      document.getElementById(id).classList.remove("hidden");
+      const topControls = document.getElementById("global-top-controls");
+      if (topControls) {
+        topControls.classList.remove("hidden");
+        if (id === "game-screen") {
+          topControls.className = "fixed top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2";
+        } else {
+          topControls.className = "fixed top-2 right-2 z-50 flex items-center gap-2";
+        }
+      }
+    }
+
+    function validateStudentSeat() {
+      const input = document.getElementById("input-name");
+      const hint = document.getElementById("seat-error-hint");
+      const raw = (input?.value || "").trim();
+      const num = parseInt(raw, 10);
+      if (!/^\d{1,2}$/.test(raw) || isNaN(num) || num < 1 || num > 29) {
+        if (hint) {
+          hint.innerText = "⚠️ 請輸入 01～29 之間的座號！";
+          hint.classList.remove("hidden");
+        }
+        if (input) input.focus();
+        return null;
+      }
+      const formatted = String(num).padStart(2, "0");
+      if (input) input.value = formatted;
+      if (hint) hint.classList.add("hidden");
+      return formatted;
+    }
+
+    function setupPlayers(mode) {
+      gameMode = mode;
+      gameEnded = false;
+      raceElapsedSec = 0;
+      bananas = [];
+      missiles = [];
+      players = [];
+      const validatedSeat = validateStudentSeat();
+      if (!validatedSeat) return false;
+      myName = `${validatedSeat} 號`;
+      const myIdx = Math.max(0, Math.min(3, Number(selectedAvatarIdx) || 0));
+
+      players.push({
+        id: myId, name: myName, isAI: false,
+        avatarIdx: myIdx, color: PLAYER_COLORS[myIdx], hex: PLAYER_HEX[myIdx],
+        totalU: 0, lateral: START_LANES[0],
+        baseSpeed: 0.042, currentSpeed: 0,
+        driveTimer: 0, superNitroCount: 0,
+        boostTimer: 0, superBoost: false, shieldTimer: 0, spinTimer: 0,
+        heldItem: null, correct: 0, wrong: 0,
+        finished: false, finishTime: null, meshData: null, aiTimer: 0,
+        splashCooldown: 0
+      });
+
+      if (mode === "ai") {
+        const aiNames = ["閃電阿光(AI)", "渦輪小安(AI)", "疾風達人(AI)"];
+        const remaining = [0, 1, 2, 3].filter(i => i !== myIdx);
+        remaining.forEach((aIdx, i) => {
+          players.push({
+            id: `ai_${i}`, name: aiNames[i], isAI: true,
+            avatarIdx: aIdx, color: PLAYER_COLORS[aIdx], hex: PLAYER_HEX[aIdx],
+            totalU: 0, lateral: START_LANES[(i + 1) % START_LANES.length],
+            baseSpeed: 0.039 + i * 0.0022, currentSpeed: 0,
+            driveTimer: 0, superNitroCount: 0,
+            boostTimer: 0, superBoost: false, shieldTimer: 0, spinTimer: 0,
+            heldItem: null, correct: 0, wrong: 0,
+            finished: false, finishTime: null, meshData: null, aiTimer: 1.5 + i * 0.8,
+            splashCooldown: 0
+          });
+        });
+      }
+
+      players.forEach(p => { p.meshData = createKartMesh(p.hex, p.avatarIdx); });
+      assignStartLanes();
+      updateHeldItemUI();
+      updateSuperNitroUI();
+    }
+
+    function startAiMode() {
+      if (!validateStudentSeat()) return;
+      ensureAudio();
+      currentRole = "student";
+      roomCode = (document.getElementById("input-room")?.value || "").trim() || "單機";
+      showScreen("game-screen");
+      initThreeEngine();
+      setupPlayers("ai");
+      startRaceLoop();
+      showToast("🏁 3圈道具賽開始！靜止時按 Space 答題啟動跑 10 秒！");
+    }
+
+    function startOnlineMode() {
+      if (!validateStudentSeat()) return;
+      const input = document.getElementById("input-room");
+      const rawRoom = (input?.value || "").trim();
+      if (!rawRoom) { if (input) input.focus(); return; }
+      ensureAudio();
+      currentRole = "student";
+      roomCode = rawRoom;
+      showScreen("game-screen");
+      initThreeEngine();
+      setupPlayers("online");
+      startRaceLoop();
+      initMqtt(roomCode, () => {
+        const me = players.find(p => p.id === myId);
+        if (me) broadcastAction({ type: "join", player: { id: me.id, name: me.name, avatarIdx: me.avatarIdx, totalU: 0, lateral: me.lateral, correct: 0, wrong: 0 } });
+      });
+    }
+
+    function startTeacherMonitor() {
+      const input = document.getElementById("input-room");
+      roomCode = (input?.value || "").trim() || "403";
+      currentRole = "teacher";
+      document.getElementById("t-room-code").innerText = roomCode;
+      showScreen("teacher-screen");
+      initMqtt(roomCode, () => {});
+      renderTeacherDashboard();
+    }
+
+    function restartCurrentMode() {
+      document.getElementById("result-modal").classList.add("hidden");
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      if (gameMode === "online") startOnlineMode();
+      else startAiMode();
+    }
+
+    function returnToLobby() {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      closeQuizModal();
+      document.getElementById("result-modal").classList.add("hidden");
+      showScreen("lobby-screen");
+    }
+
+    /* =====================================================================
+       7. 主遊戲迴圈（3D 物理、瀑布飛躍、碰撞、追逐鏡頭、小地圖）
+       ===================================================================== */
+    function startRaceLoop() {
+      lastFrameTime = performance.now();
+      const loop = (now) => {
+        const dt = Math.min(0.06, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+        if (!gameEnded) {
+          raceElapsedSec += dt;
+          updateRaceSimulation(dt, now);
+          updateCameraAndHUD();
+          drawMinimap();
+          updateNameplates();
+          renderer.render(scene, camera);
+        }
+        rafId = requestAnimationFrame(loop);
+      };
+      rafId = requestAnimationFrame(loop);
+    }
+
+    function updateRaceSimulation(dt, now) {
+      // 瀑布水流向下捲動與水霧脈動動畫
+      if (waterfallTex) {
+        waterfallTex.offset.y = (waterfallTex.offset.y + dt * 0.9) % 1;
+      }
+      waterfallMistRings.forEach((ring, i) => {
+        const s = 1 + Math.sin(now * 0.004 + i * 2) * 0.08;
+        ring.scale.set(s, s, 1);
+      });
+
+      // 旋轉道具箱
+      itemBoxes.forEach(box => {
+        box.mesh.rotation.y += dt * 2.2;
+        box.mesh.position.y = box.baseY + 1.6 + Math.sin(now * 0.004 + box.u * 20) * 0.3;
+        if (box.cooldown > 0) {
+          box.cooldown = Math.max(0, box.cooldown - dt);
+          box.mesh.visible = box.cooldown <= 0;
+        }
+      });
+
+      // 更新每位玩家狀態
+      players.forEach(p => {
+        if (p.finished) return;
+        if (p.driveTimer > 0) p.driveTimer = Math.max(0, p.driveTimer - dt);
+        if (p.boostTimer > 0) p.boostTimer = Math.max(0, p.boostTimer - dt);
+        if (p.boostTimer <= 0) p.superBoost = false;
+        if (p.shieldTimer > 0) p.shieldTimer = Math.max(0, p.shieldTimer - dt);
+        if (p.spinTimer > 0) p.spinTimer = Math.max(0, p.spinTimer - dt);
+        if (p.splashCooldown > 0) p.splashCooldown = Math.max(0, p.splashCooldown - dt);
+
+        // 左右轉向 + 過彎離心力 + 撞護欄回彈（不開出跑道、不迴轉）
+        if (p.lateralVel === undefined) p.lateralVel = 0;
+        if (p.id === myId) {
+          const maxLat = TRACK_HALF_WIDTH - 1.5;
+          if (p.driveTimer > 0 && p.currentSpeed > 0.001) {
+            const steerSpeed = 15;
+            const fNow = getTrackFrame(p.totalU).tan;
+            const fNext = getTrackFrame(p.totalU + 0.01).tan;
+            const turnCross = fNow.x * fNext.z - fNow.z * fNext.x;
+            const speedFactor = p.currentSpeed / Math.max(0.01, p.baseSpeed);
+            // 離心力推向外側，需主動打方向盤過彎
+            p.lateral -= turnCross * 28 * speedFactor * speedFactor * dt;
+
+            if (keys.left) p.lateral -= steerSpeed * dt;
+            if (keys.right) p.lateral += steerSpeed * dt;
+
+            // 套用撞護欄後的回彈速度並自然衰減
+            p.lateral += p.lateralVel * dt;
+            p.lateralVel *= Math.max(0, 1 - dt * 8);
+
+            // 撞到左/右護欄：強制彈回跑道內、大幅減速並播放輕微碰撞音效
+            if (p.lateral <= -maxLat) {
+              p.lateral = -maxLat + 0.35;
+              p.lateralVel = 14;
+              p.currentSpeed *= 0.35;
+              SFX.dice();
+            } else if (p.lateral >= maxLat) {
+              p.lateral = maxLat - 0.35;
+              p.lateralVel = -14;
+              p.currentSpeed *= 0.35;
+              SFX.dice();
+            }
+          } else {
+            p.lateralVel = 0;
+          }
+        } else if (p.isAI && p.driveTimer > 0) {
+          p.lateral += Math.sin(now * 0.001 + p.avatarIdx * 2) * dt * 2.5;
+        }
+        p.lateral = Math.max(-(TRACK_HALF_WIDTH - 1.5), Math.min(TRACK_HALF_WIDTH - 1.5, p.lateral));
+
+        // 速度：玩家必須按住加速 (W/↑) 才會前進；放開滑行減速，按煞車 (S/↓) 快速減速
+        let spd = 0;
+        if (p.id === myId) {
+          if (p.driveTimer <= 0) {
+            p.currentSpeed = 0;
+          } else {
+            let maxSpd = p.baseSpeed * 1.15;
+            if (p.spinTimer > 0) maxSpd *= 0.25;
+            else if (p.boostTimer > 0) maxSpd *= p.superBoost ? 2.15 : 1.65;
+
+            if (keys.down) {
+              p.currentSpeed = Math.max(0, p.currentSpeed - 0.14 * dt);
+            } else if (keys.up) {
+              p.currentSpeed = Math.min(maxSpd, p.currentSpeed + 0.095 * dt);
+            } else {
+              p.currentSpeed = Math.max(0, p.currentSpeed - 0.055 * dt);
+            }
+          }
+          spd = p.currentSpeed;
+        } else if (p.isAI) {
+          if (p.driveTimer > 0) {
+            spd = p.baseSpeed;
+            if (p.spinTimer > 0) spd *= 0.25;
+            else if (p.boostTimer > 0) spd *= p.superBoost ? 2.15 : 1.65;
+          }
+          p.currentSpeed = spd;
+        } else {
+          // 遠端真人玩家：完全由 MQTT sync 封包更新座標，不在本地預測亂跑，消除殘影
+          p.currentSpeed = 0;
+        }
+        if ((p.id === myId || p.isAI) && Number.isFinite(spd)) p.totalU += spd * dt;
+
+        // 碰撞「？」問號道具箱（免答題直接獲得！）
+        const uMod = ((p.totalU % 1) + 1) % 1;
+        itemBoxes.forEach(box => {
+          if (box.cooldown > 0) return;
+          const du = Math.abs(uMod - box.u);
+          if ((du < 0.012 || du > 0.988) && Math.abs(p.lateral - box.lateral) < 2.2) {
+            box.cooldown = 5;
+            box.mesh.visible = false;
+            if (!p.heldItem) {
+              const itemKey = pickRandomItem();
+              p.heldItem = itemKey;
+              if (p.id === myId) {
+                updateHeldItemUI();
+                const def = ITEM_DEFS[itemKey];
+                SFX.item();
+                spawnFloatText(`獲得 ${def.icon} ${def.name}！`, "#e879f9");
+                showToast(`🎁 直接獲得道具：${def.icon} ${def.name}！`);
+              }
+            }
+          }
+        });
+
+        // 碰撞香蕉皮
+        for (let i = bananas.length - 1; i >= 0; i--) {
+          const b = bananas[i];
+          if (b.ownerId === p.id && now - b.createdAt < 1800) continue;
+          const du = Math.abs(uMod - b.u);
+          if ((du < 0.010 || du > 0.990) && Math.abs(p.lateral - b.lateral) < 2.0) {
+            scene.remove(b.mesh);
+            bananas.splice(i, 1);
+            hitPlayerWithAttack(p, "🍌 香蕉皮", 2.1);
+            break;
+          }
+        }
+
+        // AI 自動答題啟動 10 秒與丟道具
+        if (p.isAI) {
+          p.aiTimer -= dt;
+          if (p.aiTimer <= 0) {
+            if (p.driveTimer <= 0) {
+              p.aiTimer = 2.0 + Math.random() * 2.5;
+              if (Math.random() < 0.72) {
+                p.driveTimer = 10.0;
+                p.correct++;
+                if (Math.random() < 0.28) p.superNitroCount++;
+              } else {
+                p.wrong++;
+              }
+            } else {
+              p.aiTimer = 3.0 + Math.random() * 2.5;
+              if (p.heldItem && Math.random() < 0.65) {
+                useItem(p);
+              } else if (p.superNitroCount > 0 && p.boostTimer <= 0 && Math.random() < 0.5) {
+                p.superNitroCount--;
+                p.boostTimer = 5.0;
+                p.superBoost = true;
+              }
+            }
+          }
+        }
+
+        // 巨型瀑布跳台拋物線飛躍物理與仰角
+        let jumpHeight = 0;
+        let pitchAngle = 0;
+        if (uMod >= JUMP_START_U && uMod <= JUMP_END_U) {
+          const t = (uMod - JUMP_START_U) / (JUMP_END_U - JUMP_START_U); // 0 -> 1
+          const speedRatio = Math.min(1.4, spd / Math.max(0.01, p.baseSpeed));
+          jumpHeight = Math.sin(t * Math.PI) * 5.2 * speedRatio;
+          pitchAngle = -Math.cos(t * Math.PI) * 0.28 * speedRatio;
+
+          // 穿越巨型瀑布中央時觸發水花提示與音效
+          if (p.id === myId && Math.abs(uMod - WATERFALL_U) < 0.012 && p.splashCooldown <= 0 && spd > 0.01) {
+            p.splashCooldown = 3.0;
+            SFX.splash();
+            spawnFloatText("💦 飛越巨型瀑布！", "#7dd3fc");
+            showToast("💦 太刺激了！你飛越穿越了巨型瀑布！", "from-sky-500/95 via-cyan-500/95 to-blue-600/95 border-white");
+          }
+        }
+
+        // 計算轉向角（按下左/右時車頭會真正偏轉與微幅甩尾，放開平滑回正）
+        if (p.steerAngle === undefined) p.steerAngle = 0;
+        let targetSteer = 0;
+        if (p.id === myId && p.driveTimer > 0 && p.currentSpeed > 0.001) {
+          if (keys.left) targetSteer = 0.42;   // 車頭向左偏轉
+          if (keys.right) targetSteer = -0.42; // 車頭向右偏轉
+        }
+        p.steerAngle += (targetSteer - p.steerAngle) * Math.min(1, dt * 8);
+
+        // 更新 3D 卡丁車位置與旋轉（含坡道高度、跳躍拋物線、轉向偏角與仰角）
+        if (p.meshData) {
+          const { pos, tan, right } = getTrackFrame(uMod);
+          const worldPos = pos.clone().addScaledVector(right, p.lateral);
+          worldPos.y += jumpHeight;
+          p.meshData.root.position.copy(worldPos);
+          const baseYaw = Math.atan2(tan.x, tan.z) + p.steerAngle;
+          p.meshData.root.rotation.order = "YXZ";
+          p.meshData.root.rotation.y = p.spinTimer > 0 ? baseYaw + now * 0.018 : baseYaw;
+          p.meshData.root.rotation.x = pitchAngle;
+          p.meshData.root.rotation.z = -p.steerAngle * 0.25; // 過彎微幅側傾感
+          p.meshData.wheels.forEach(w => (w.rotation.x += spd * dt * 260));
+
+          if (p.boostTimer > 0 && p.driveTimer > 0) {
+            p.meshData.flame.visible = true;
+            p.meshData.flame.material.color.setHex(p.superBoost ? 0x22d3ee : 0xf97316);
+            p.meshData.flame.scale.setScalar(0.85 + Math.random() * 0.45);
+          } else {
+            p.meshData.flame.visible = false;
+          }
+          p.meshData.shield.visible = p.shieldTimer > 0;
+        }
+
+        // 衝線判定（3 圈）
+        if (p.totalU >= TOTAL_LAPS && !p.finished) {
+          p.finished = true;
+          p.totalU = TOTAL_LAPS;
+          p.finishTime = raceElapsedSec;
+          if (p.id === myId) broadcastAction({ type: "finish", id: p.id, finishTime: p.finishTime });
+          checkGameEnd();
+        }
+      });
+
+      // 更新追蹤飛彈
+      for (let i = missiles.length - 1; i >= 0; i--) {
+        const m = missiles[i];
+        const target = players.find(p => p.id === m.targetId);
+        if (!target) {
+          scene.remove(m.mesh);
+          missiles.splice(i, 1);
+          continue;
+        }
+        m.progress += dt * 1.4;
+        const fromXY = getTrackFrame(((m.fromU % 1) + 1) % 1).pos;
+        const toXY = target.meshData ? target.meshData.root.position : fromXY;
+        m.mesh.position.lerpVectors(fromXY, toXY, Math.min(1, m.progress));
+        m.mesh.position.y += 1.8;
+        if (m.progress >= 1) {
+          scene.remove(m.mesh);
+          missiles.splice(i, 1);
+          hitPlayerWithAttack(target, "🚀 追蹤飛彈", 2.4);
+        }
+      }
+
+      // 定時 MQTT 同步
+      syncTimer += dt;
+      if (syncTimer >= 0.1) {
+        syncTimer = 0;
+        const me = players.find(p => p.id === myId);
+        if (me) {
+          broadcastAction({
+            type: "sync", id: me.id, name: me.name, avatarIdx: me.avatarIdx,
+            totalU: me.totalU, lateral: me.lateral,
+            driveTimer: me.driveTimer,
+            boostTimer: me.boostTimer, superBoost: me.superBoost,
+            shieldTimer: me.shieldTimer, spinTimer: me.spinTimer,
+            correct: me.correct, wrong: me.wrong
+          });
+        }
+      }
+    }
+
+    function updateCameraAndHUD() {
+      const me = players.find(p => p.id === myId);
+      if (!me || !me.meshData) return;
+
+      if (!Number.isFinite(me.totalU)) me.totalU = 0;
+      if (!Number.isFinite(me.lateral)) me.lateral = 0;
+      const uMod = ((me.totalU % 1) + 1) % 1;
+      const { tan } = getTrackFrame(uMod);
+      const kartPos = me.meshData.root.position;
+      if (!Number.isFinite(kartPos.x) || !Number.isFinite(kartPos.y) || !Number.isFinite(kartPos.z)) return;
+
+      // 背後追逐鏡頭平滑跟隨卡丁車高度與轉向角（製造過彎甩尾與真實開車感）
+      const steerAmt = me.steerAngle || 0;
+      const forwardDir = tan.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), steerAmt * 0.45);
+      const camTargetPos = kartPos.clone().addScaledVector(forwardDir, -10.5);
+      camTargetPos.y = kartPos.y + 5.2;
+      camera.position.lerp(camTargetPos, 0.12);
+      const lookTarget = kartPos.clone().addScaledVector(forwardDir, 12);
+      lookTarget.y = kartPos.y + 1.8;
+      camera.lookAt(lookTarget);
+
+      // 氮氣加速時略微放大 FOV 製造速度感
+      const desiredFov = (me.driveTimer > 0 && me.boostTimer > 0 && me.currentSpeed > 0.01) ? (me.superBoost ? 78 : 71) : 62;
+      camera.fov += (desiredFov - camera.fov) * 0.12;
+      camera.updateProjectionMatrix();
+
+      // HUD 時速（即時反映真實 currentSpeed）
+      const speedKmh = me.driveTimer <= 0 ? 0 : Math.round((me.currentSpeed / me.baseSpeed) * 130);
+      document.getElementById("hud-speed-num").innerText = speedKmh;
+      const ring = document.getElementById("speedo-ring");
+      ring.className = "speedo-ring shrink-0" + (me.driveTimer > 0 && me.boostTimer > 0 && me.currentSpeed > 0.01 ? (me.superBoost ? " is-super" : " is-boost") : "");
+
+      // 剩餘行駛動力條與狀態徽章
+      const activeSegs = me.driveTimer <= 0 ? 0 : Math.min(8, Math.ceil((me.driveTimer / 10.0) * 8));
+      for (let i = 0; i < 8; i++) {
+        const seg = document.getElementById(`nitro-seg-${i}`);
+        if (seg) {
+          seg.className = "nitro-seg" + (i < activeSegs ? (me.superBoost ? " active-blue" : " active-orange") : "");
+        }
+      }
+
+      const driveBadge = document.getElementById("hud-drive-badge");
+      const btnNitro = document.getElementById("btn-nitro");
+      const btnNitroIcon = document.getElementById("btn-nitro-icon");
+      const btnNitroLabel = document.getElementById("btn-nitro-label");
+      const btnNitroSub = document.getElementById("btn-nitro-sub");
+      if (me.driveTimer > 0) {
+        if (driveBadge) {
+          driveBadge.innerText = `🏎️ 剩餘行駛動力：${me.driveTimer.toFixed(1)} 秒${me.boostTimer > 0 ? (me.superBoost ? "（💙 超級氮氣中！）" : "（🔥 加速中！）") : "（按住 W/↑ 加速）"}`;
+          driveBadge.className = "px-3 py-0.5 rounded-full bg-slate-950/85 border border-emerald-400/70 text-xs font-black text-emerald-300 shadow";
+        }
+        if (btnNitro) {
+          btnNitro.disabled = true;
+          btnNitro.className = "pointer-events-auto h-20 px-3 md:px-4 rounded-2xl bg-slate-900/80 border-2 border-slate-600 text-slate-300 font-black text-sm shadow-xl opacity-75 cursor-not-allowed flex flex-col items-center justify-center";
+          btnNitroIcon.innerText = "⏱️";
+          btnNitroLabel.innerText = `行駛中 ${me.driveTimer.toFixed(1)}s`;
+          btnNitroSub.innerText = "靜止後答題";
+        }
+      } else {
+        if (driveBadge) {
+          driveBadge.innerText = "🛑 車輛靜止｜請按「答題啟動」獲得 10 秒動力";
+          driveBadge.className = "px-3 py-0.5 rounded-full bg-slate-950/85 border border-amber-400/70 text-xs font-black text-amber-300 shadow";
+        }
+        if (btnNitro) {
+          btnNitro.disabled = false;
+          btnNitro.className = "pointer-events-auto h-20 px-3 md:px-4 rounded-2xl bg-gradient-to-b from-amber-400 via-yellow-400 to-orange-500 border-2 border-white text-slate-950 font-black text-sm shadow-xl hover:brightness-110 active:scale-95 transition flex flex-col items-center justify-center";
+          btnNitroIcon.innerText = "⚡";
+          btnNitroLabel.innerText = "答題啟動";
+          btnNitroSub.innerText = "(Space / E)";
+        }
+      }
+      updateSuperNitroUI();
+
+      // 圈數與時間
+      document.getElementById("hud-lap-num").innerText = Math.min(TOTAL_LAPS, Math.floor(me.totalU) + 1);
+      document.getElementById("hud-timer").innerText = formatRaceTime(raceElapsedSec);
+
+      // 排名與排行榜條
+      const sorted = [...players].sort((a, b) => {
+        if (a.finished && b.finished) return a.finishTime - b.finishTime;
+        if (a.finished) return -1;
+        if (b.finished) return 1;
+        return b.totalU - a.totalU;
+      });
+      const myRank = sorted.findIndex(p => p.id === myId) + 1;
+      const suffix = ["st", "nd", "rd", "th"][myRank - 1] || "th";
+      document.getElementById("hud-rank-num").innerHTML = `${myRank}<sup class="text-lg">${suffix}</sup>`;
+      document.getElementById("hud-rank-total").innerText = `/ ${players.length}`;
+
+      document.getElementById("hud-leaderboard-strip").innerHTML = sorted.map((p, idx) => `
+        <div class="flex items-center justify-between text-[11px] font-black px-2 py-0.5 rounded ${p.id === myId ? "bg-amber-500/35 text-yellow-200 border border-amber-300/60" : "text-slate-200"}">
+          <span class="truncate max-w-[100px]">${idx + 1}. ${p.name}</span>
+          <span class="text-emerald-300 ml-2">${Math.min(TOTAL_LAPS, Math.floor(p.totalU) + 1)}/3圈</span>
+        </div>
+      `).join("");
+    }
+
+    // 繪製右上角 2D 迷你雷達地圖（完整容納超長賽道 + 巨型瀑布藍色標記）
+    function drawMinimap() {
+      const c = document.getElementById("minimap-canvas");
+      if (!c) return;
+      const ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, c.width, c.height);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      const scaleX = 0.28, scaleZ = 0.25, cx = c.width / 2, cy = c.height / 2;
+      ctx.beginPath();
+      for (let i = 0; i <= 120; i++) {
+        const pt = trackCurve.getPointAt(i / 120);
+        const mx = cx + pt.x * scaleX;
+        const my = cy + pt.z * scaleZ;
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 4.5;
+      ctx.stroke();
+
+      // 巨型瀑布跳台藍色標記點
+      const wfPt = trackCurve.getPointAt(WATERFALL_U);
+      const wx = cx + wfPt.x * scaleX;
+      const wy = cy + wfPt.z * scaleZ;
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(wx, wy, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      players.forEach(p => {
+        const pt = trackCurve.getPointAt(((p.totalU % 1) + 1) % 1);
+        const mx = cx + pt.x * scaleX;
+        const my = cy + pt.z * scaleZ;
+        if (p.id === myId) {
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.arc(mx, my, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(mx, my, 3.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    // 投影 3D 名牌到 2D 畫面
+    function updateNameplates() {
+      const layer = document.getElementById("nameplates-layer");
+      if (!layer) return;
+      let html = "";
+      players.forEach(p => {
+        if (!p.meshData) return;
+        const worldPos = p.meshData.root.position.clone();
+        worldPos.y += 3.2;
+        worldPos.project(camera);
+        if (worldPos.z > 1) return;
+        const sx = (worldPos.x * 0.5 + 0.5) * window.innerWidth;
+        const sy = (-worldPos.y * 0.5 + 0.5) * window.innerHeight;
+        let status = "";
+        if (p.spinTimer > 0) status = "🍌";
+        else if (p.shieldTimer > 0) status = "🛡️";
+        else if (p.boostTimer > 0 && p.driveTimer > 0) status = p.superBoost ? "💙" : "🔥";
+        else if (p.driveTimer <= 0) status = "🛑";
+        html += `<div class="kart-nameplate" style="left:${sx}px; top:${sy}px; --glow-color:${p.color};">
+          ${status ? `<div class="kart-status-icon">${status}</div>` : ""}
+          <div class="kart-nameplate-pill">${p.name}</div>
+        </div>`;
+      });
+      layer.innerHTML = html;
+    }
+
+    /* =====================================================================
+       8. 道具、超級藍色氮氣與答題系統
+       ===================================================================== */
+    function pickRandomItem() {
+      const keysArr = ["banana", "missile", "shield"];
+      return keysArr[Math.floor(Math.random() * keysArr.length)];
+    }
+
+    function updateHeldItemUI() {
+      const me = players.find(p => p.id === myId);
+      const btn = document.getElementById("btn-use-item");
+      const icon = document.getElementById("held-item-icon");
+      const label = document.getElementById("held-item-label");
+      if (!me || !btn) return;
+      if (me.heldItem && ITEM_DEFS[me.heldItem]) {
+        const def = ITEM_DEFS[me.heldItem];
+        btn.disabled = false;
+        btn.className = "pointer-events-auto w-20 h-20 rounded-2xl bg-gradient-to-b from-fuchsia-500 to-purple-700 border-2 border-yellow-300 flex flex-col items-center justify-center shadow-xl hover:brightness-110 active:scale-95 transition";
+        icon.innerText = def.icon;
+        label.innerText = `${def.name} (F)`;
+      } else {
+        btn.disabled = true;
+        btn.className = "pointer-events-auto w-20 h-20 rounded-2xl bg-slate-900/85 border-2 border-slate-500/70 flex flex-col items-center justify-center shadow-xl opacity-70 cursor-not-allowed";
+        icon.innerText = "❓";
+        label.innerText = "無道具 (F)";
+      }
+    }
+
+    function updateSuperNitroUI() {
+      const me = players.find(p => p.id === myId);
+      const btn = document.getElementById("btn-super-nitro");
+      const countEl = document.getElementById("super-nitro-count");
+      if (!me || !btn || !countEl) return;
+      countEl.innerText = `超級氮氣 x${me.superNitroCount}`;
+      const canUse = me.driveTimer > 0 && me.superNitroCount > 0;
+      btn.disabled = !canUse;
+      btn.className = canUse
+        ? "pointer-events-auto h-20 px-3 rounded-2xl bg-gradient-to-b from-sky-400 via-cyan-400 to-blue-600 border-2 border-white text-slate-950 font-black text-xs shadow-xl hover:brightness-110 active:scale-95 transition flex flex-col items-center justify-center"
+        : "pointer-events-auto h-20 px-3 rounded-2xl bg-slate-900/85 border-2 border-slate-500/70 text-slate-300 font-black text-xs shadow-xl opacity-70 cursor-not-allowed flex flex-col items-center justify-center";
+    }
+
+    function onClickUseSuperNitro() {
+      if (gameEnded) return;
+      const me = players.find(p => p.id === myId);
+      if (!me || me.finished || me.driveTimer <= 0 || me.superNitroCount <= 0) return;
+      me.superNitroCount--;
+      me.boostTimer = 5.0;
+      me.superBoost = true;
+      SFX.super();
+      spawnFloatText("💙 超級藍色氮氣暴衝 (5秒)！", "#38bdf8");
+      showToast(`💙 ${me.name} 施放了「超級藍色氮氣」！（剩餘 x${me.superNitroCount}）`);
+      updateSuperNitroUI();
+    }
+
+    function hitPlayerWithAttack(target, sourceName, dur) {
+      if (!target || target.finished) return;
+      if (target.shieldTimer > 0) {
+        target.shieldTimer = 0;
+        if (target.id === myId) { SFX.shield(); spawnFloatText("🛡️ 保護罩擋下攻擊！", "#67e8f9"); }
+        showToast(`🛡️ ${target.name} 擋下了 ${sourceName}！`);
+        return;
+      }
+      target.spinTimer = dur;
+      target.boostTimer = 0;
+      target.superBoost = false;
+      if (target.id === myId) { SFX.slip(); spawnFloatText(`${sourceName} 命中！打滑減速`, "#fb7185"); }
+      showToast(`${sourceName} 命中了 ${target.name}！`);
+    }
+
+    function onClickUseItem() {
+      const me = players.find(p => p.id === myId);
+      if (!me || !me.heldItem || gameEnded) return;
+      useItem(me);
+      updateHeldItemUI();
+    }
+
+    function useItem(player) {
+      const itemKey = player.heldItem;
+      if (!itemKey) return;
+      player.heldItem = null;
+
+      if (itemKey === "banana") {
+        const dropU = (((player.totalU - 0.015) % 1) + 1) % 1;
+        const id = "b_" + Math.random().toString(36).slice(2, 8);
+        spawnBanana(dropU, player.lateral, player.id, id);
+        if (player.id === myId) { SFX.slip(); spawnFloatText("🍌 香蕉皮已放置！", "#fde047"); }
+        broadcastAction({ type: "banana", id, u: dropU, lateral: player.lateral, ownerId: player.id, ownerName: player.name });
+      } else if (itemKey === "shield") {
+        player.shieldTimer = 8.0;
+        if (player.id === myId) { SFX.shield(); spawnFloatText("🛡️ 保護罩啟動 (8秒)！", "#67e8f9"); }
+        showToast(`🛡️ ${player.name} 啟動了保護罩！`);
+      } else if (itemKey === "missile") {
+        const rivals = players.filter(p => p.id !== player.id && !p.finished).sort((a, b) => b.totalU - a.totalU);
+        const target = rivals[0];
+        if (target) {
+          const mMesh = new THREE.Mesh(
+            new THREE.SphereGeometry(0.9, 10, 10),
+            new THREE.MeshBasicMaterial({ color: 0xef4444 })
+          );
+          scene.add(mMesh);
+          missiles.push({ id: "m_" + Date.now(), fromId: player.id, targetId: target.id, fromU: player.totalU, progress: 0, mesh: mMesh });
+          if (player.id === myId) { SFX.missile(); spawnFloatText("🚀 追蹤飛彈發射！", "#fb7185"); }
+          showToast(`🚀 ${player.name} 發射了追蹤飛彈！`);
+          broadcastAction({ type: "missile", fromName: player.name, targetId: target.id });
+        }
+      }
+    }
+
+    function onClickNitroQuiz() {
+      if (gameEnded) return;
+      const me = players.find(p => p.id === myId);
+      if (!me || me.finished || me.driveTimer > 0) return;
+      if (!document.getElementById("quiz-modal").classList.contains("hidden")) return;
+      openQuizModal(
+        "⚡ 啟動行駛答題",
+        "✅ 答對獲得 10 秒行駛動力 ｜ 💙 3 秒內神速答對再送「超級藍色氮氣 x1」（可累積自由施放）！",
+        (elapsed) => {
+          me.driveTimer = 10.0;
+          if (elapsed <= 3) {
+            me.superNitroCount++;
+            SFX.super();
+            spawnFloatText("💙 獲得超級氮氣 +1 & 行駛 10 秒！", "#38bdf8");
+            showToast(`💙 ${me.name} 3 秒內神速答對！累積超級氮氣 x${me.superNitroCount}！`);
+          } else {
+            SFX.boost();
+            spawnFloatText("🚀 獲得 10 秒行駛動力！按住 W/↑ 加速", "#fde047");
+            showToast(`🚀 ${me.name} 答對了！按住 W/↑（或右下加速）前進！`);
+          }
+          updateSuperNitroUI();
+        },
+        () => {
+          showToast(`❌ ${me.name} 答錯了，車輛維持靜止，請重新答題！`);
+        }
+      );
+    }
+
+    function openQuizModal(label, subhint, onCorrect, onWrong) {
+      const qObj = QUIZ_BANK[Math.floor(Math.random() * QUIZ_BANK.length)];
+      pendingQuiz = { qObj, onCorrect, onWrong };
+      document.getElementById("quiz-label").innerText = label;
+      document.getElementById("quiz-subhint").innerText = subhint || "";
+      document.getElementById("quiz-question").innerText = qObj.q;
+      document.getElementById("quiz-feedback").classList.add("hidden");
+
+      const opts = document.getElementById("quiz-options");
+      opts.innerHTML = "";
+      qObj.options.forEach((txt, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "w-full text-left px-4 py-3 rounded-2xl bg-slate-900/90 hover:bg-amber-500/20 border-2 border-amber-500/40 hover:border-yellow-300 text-amber-50 font-bold text-sm md:text-base transition";
+        btn.innerHTML = `<span class="inline-block w-6 text-yellow-300 font-black">${["A","B","C","D"][idx]}.</span> ${txt}`;
+        btn.onclick = () => submitQuiz(idx);
+        opts.appendChild(btn);
+      });
+
+      document.getElementById("quiz-modal").classList.remove("hidden");
+      quizStartTime = performance.now();
+      clearInterval(quizTimerInterval);
+      quizTimerInterval = setInterval(() => {
+        const sec = ((performance.now() - quizStartTime) / 1000).toFixed(1);
+        const tEl = document.getElementById("quiz-timer");
+        tEl.innerText = `⏱️ ${sec} 秒`;
+        tEl.className = Number(sec) <= 3
+          ? "text-sm font-black text-sky-300 px-3 py-1 rounded-full bg-slate-950 border border-sky-400"
+          : "text-sm font-black text-yellow-300 px-3 py-1 rounded-full bg-slate-950 border border-yellow-400";
+      }, 100);
+    }
+
+    function submitQuiz(choiceIdx) {
+      if (!pendingQuiz) return;
+      clearInterval(quizTimerInterval);
+      const elapsed = (performance.now() - quizStartTime) / 1000;
+      const { qObj, onCorrect, onWrong } = pendingQuiz;
+      pendingQuiz = null;
+
+      const btns = document.querySelectorAll("#quiz-options button");
+      btns.forEach(b => (b.disabled = true));
+      const fb = document.getElementById("quiz-feedback");
+      fb.classList.remove("hidden");
+
+      const me = players.find(p => p.id === myId);
+      if (choiceIdx === qObj.ans) {
+        SFX.correct();
+        if (me) me.correct++;
+        fb.className = "text-center text-sm font-black p-3 rounded-xl bg-emerald-900/80 border border-emerald-400 text-emerald-200";
+        fb.innerText = `✅ 答對了！（${elapsed.toFixed(1)} 秒）`;
+        btns[choiceIdx].className += " !bg-emerald-700 !border-emerald-300";
+        setTimeout(() => { closeQuizModal(); if (onCorrect) onCorrect(elapsed); }, 480);
+      } else {
+        SFX.wrong();
+        if (me) me.wrong++;
+        fb.className = "text-center text-sm font-black p-3 rounded-xl bg-rose-900/85 border border-rose-400 text-rose-200";
+        fb.innerText = `❌ 答錯了！正確答案是「${qObj.options[qObj.ans]}」`;
+        btns[choiceIdx].className += " !bg-rose-800 !border-rose-400";
+        if (btns[qObj.ans]) btns[qObj.ans].className += " !bg-emerald-700 !border-emerald-300";
+        setTimeout(() => { closeQuizModal(); if (onWrong) onWrong(elapsed); }, 1050);
+      }
+    }
+
+    function closeQuizModal() {
+      clearInterval(quizTimerInterval);
+      document.getElementById("quiz-modal").classList.add("hidden");
+    }
+
+    function checkGameEnd() {
+      const winner = players.find(p => p.finished);
+      if (!winner || gameEnded) return;
+      if (winner.id === myId || gameMode === "ai") {
+        gameEnded = true;
+        closeQuizModal();
+        SFX.win();
+        const sorted = [...players].sort((a, b) => {
+          if (a.finished && b.finished) return a.finishTime - b.finishTime;
+          if (a.finished) return -1;
+          if (b.finished) return 1;
+          return b.totalU - a.totalU;
+        });
+        const medals = ["🥇", "🥈", "🥉", "4️⃣"];
+        document.getElementById("result-title").innerText = `🏆 冠軍：${sorted[0].name}！`;
+        document.getElementById("result-subtitle").innerText = `完成時間：${formatRaceTime(sorted[0].finishTime || raceElapsedSec)}`;
+        document.getElementById("result-ranking").innerHTML = sorted.map((p, idx) => {
+          const total = (p.correct || 0) + (p.wrong || 0);
+          const acc = total ? Math.round((p.correct / total) * 100) : 0;
+          const lap = Math.min(TOTAL_LAPS, Math.floor(p.totalU) + 1);
+          return `
+            <div class="flex items-center justify-between bg-slate-950/85 border border-amber-500/40 rounded-2xl px-3.5 py-2.5">
+              <div class="flex items-center gap-2">
+                <span class="text-xl">${medals[idx] || "•"}</span>
+                <div class="token-avatar-bar">${getPlayerAvatarSVG(p.avatarIdx ?? 0, p.color)}</div>
+                <div>
+                  <div class="font-black text-white text-sm">${p.name}</div>
+                  <div class="text-[11px] text-amber-200/70">答對 ${p.correct} 題 ・ 正確率 ${acc}%</div>
+                </div>
+              </div>
+              <div class="text-right text-sm font-black text-emerald-300">
+                ${p.finished ? formatRaceTime(p.finishTime) : `第 ${lap}/3 圈`}
+              </div>
+            </div>
+          `;
+        }).join("");
+        document.getElementById("result-modal").classList.remove("hidden");
+      }
+    }
+
+    /* =====================================================================
+       9. 老師大螢幕監控 & QR Code
+       ===================================================================== */
+    function renderTeacherDashboard() {
+      const now = Date.now();
+      const active = Object.values(teacherPlayers).filter(p => now - p.lastSeen < 60000);
+      let c = 0, w = 0, topLap = 1;
+      const presentSeats = new Set();
+
+      active.forEach(p => {
+        c += p.correct || 0;
+        w += p.wrong || 0;
+        if ((p.lap || 1) > topLap) topLap = p.lap;
+        const m = String(p.name || "").match(/\d{1,2}/);
+        if (m) {
+          const num = parseInt(m[0], 10);
+          if (num >= 1 && num <= 29) presentSeats.add(String(num).padStart(2, "0"));
+        }
+      });
+
+      const missingSeats = [];
+      for (let i = 1; i <= 29; i++) {
+        const s = String(i).padStart(2, "0");
+        if (!presentSeats.has(s)) missingSeats.push(s);
+      }
+
+      const missingSummary = document.getElementById("t-missing-summary");
+      const missingBox = document.getElementById("t-missing-seats");
+      if (missingSummary) {
+        missingSummary.innerText = missingSeats.length === 0
+          ? "🎉 全班 29 人已全數進場！"
+          : `尚未進場：${missingSeats.length} 人（${missingSeats.join("、")}）`;
+        missingSummary.className = missingSeats.length === 0
+          ? "text-xs font-black px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/60 text-emerald-200"
+          : "text-xs font-black px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/60 text-rose-200";
+      }
+      if (missingBox) {
+        missingBox.innerHTML = Array.from({ length: 29 }, (_, idx) => {
+          const s = String(idx + 1).padStart(2, "0");
+          const ok = presentSeats.has(s);
+          return `<span class="w-10 py-1 rounded-lg text-center text-xs font-black border ${
+            ok
+              ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-300"
+              : "bg-rose-950/80 border-rose-500/70 text-rose-300"
+          }">${s}</span>`;
+        }).join("");
+      }
+
+      const total = c + w;
+      document.getElementById("t-stat-online").innerText = active.length;
+      document.getElementById("t-stat-answered").innerText = total;
+      document.getElementById("t-stat-acc").innerText = total ? Math.round((c / total) * 100) + "%" : "0%";
+      document.getElementById("t-stat-top").innerText = `${topLap}/${TOTAL_LAPS} 圈`;
+
+      const sorted = [...active].sort((a, b) => (b.totalU || 0) - (a.totalU || 0));
+      document.getElementById("t-leaderboard").innerHTML = sorted.length === 0
+        ? `<div class="text-sm text-slate-400 text-center py-8">等待學生連線加入比賽中...</div>`
+        : sorted.map((p, i) => `
+            <div class="flex items-center justify-between bg-slate-950/80 border border-amber-500/30 rounded-xl px-4 py-2.5">
+              <span class="font-black text-amber-200">${i + 1}. ${p.name}</span>
+              <span class="text-sm font-black text-emerald-300">第 ${p.lap || 1}/3 圈 ・ 答對 ${p.correct || 0} 題</span>
+            </div>
+          `).join("");
+    }
+
+    function getJoinRoomUrl() {
+      const code = (document.getElementById("input-room")?.value || "").trim();
+      const proto = window.location.protocol || "";
+      if (proto === "blob:" || proto === "about:") return code ? `?room=${encodeURIComponent(code)}` : "./";
+      const base = window.location.href.split("?")[0].split("#")[0];
+      return code ? `${base}?room=${encodeURIComponent(code)}` : base;
+    }
+    function updateLobbyQRCode() {
+      const c = document.getElementById("lobby-qrcode");
+      if (!c || typeof QRCode === "undefined") return;
+      c.innerHTML = "";
+      try {
+        new QRCode(c, { text: getJoinRoomUrl(), width: 132, height: 132, colorDark: "#0f172a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+      } catch (e) {
+        c.innerHTML = `<div class="text-[11px] font-bold text-slate-700 p-2 text-center">請直接輸入房號加入</div>`;
+      }
+    }
+    function openQrZoomModal() {
+      const code = (document.getElementById("input-room")?.value || "").trim();
+      const url = getJoinRoomUrl();
+      document.getElementById("qr-zoom-title").innerText = code ? `房號 ${code}・掃碼立即加入` : "掃碼進入遊戲大廳";
+      document.getElementById("qr-zoom-url").innerText = url;
+      const c = document.getElementById("qr-zoom-container");
+      c.innerHTML = "";
+      if (typeof QRCode !== "undefined") {
+        try {
+          new QRCode(c, { text: url, width: 280, height: 280, colorDark: "#0f172a", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.M });
+        } catch (e) {}
+      }
+      document.getElementById("qr-zoom-modal").classList.remove("hidden");
+    }
+    function closeQrZoomModal() {
+      document.getElementById("qr-zoom-modal").classList.add("hidden");
+    }
+    function createNewFriendRoom() {
+      const input = document.getElementById("input-room");
+      const hint = document.getElementById("room-create-hint");
+      if (!input) return;
+      const newCode = String(Math.floor(1000 + Math.random() * 9000));
+      input.value = newCode;
+      roomCode = newCode;
+      updateLobbyQRCode();
+      if (hint) {
+        hint.innerText = `已創立房間 ${newCode}！請好友輸入此號碼或掃下方 QR Code`;
+        hint.classList.remove("hidden");
+      }
+      if (typeof SFX !== "undefined" && SFX.cash) SFX.cash();
+    }
+
+    /* =====================================================================
+       10. 鍵盤與平板觸控事件綁定
+       ===================================================================== */
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
+      if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+      if (e.code === "ArrowUp" || e.code === "KeyW") keys.up = true;
+      if (e.code === "ArrowDown" || e.code === "KeyS") keys.down = true;
+      if (e.code === "Space" || e.code === "KeyE") {
+        if (!document.getElementById("game-screen").classList.contains("hidden") &&
+            document.getElementById("quiz-modal").classList.contains("hidden")) {
+          e.preventDefault();
+          onClickNitroQuiz();
+        }
+      }
+      if (e.code === "KeyF" || e.code === "KeyQ") {
+        if (!document.getElementById("game-screen").classList.contains("hidden")) {
+          onClickUseItem();
+        }
+      }
+      if (e.code === "KeyN" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+        if (!document.getElementById("game-screen").classList.contains("hidden")) {
+          onClickUseSuperNitro();
+        }
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+      if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+      if (e.code === "ArrowUp" || e.code === "KeyW") keys.up = false;
+      if (e.code === "ArrowDown" || e.code === "KeyS") keys.down = false;
+    });
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const params = new URLSearchParams(window.location.search);
+      const urlRoom = params.get("room");
+      const roomInput = document.getElementById("input-room");
+      if (urlRoom && roomInput) {
+        roomInput.value = urlRoom.trim().slice(0, 8);
+        roomCode = roomInput.value;
+      }
+      if (roomInput) roomInput.addEventListener("input", updateLobbyQRCode);
+
+      document.querySelectorAll("[data-avatar-svg]").forEach(el => {
+        const idx = Number(el.getAttribute("data-avatar-svg")) || 0;
+        el.innerHTML = getPlayerAvatarSVG(idx, PLAYER_COLORS[idx]);
+      });
+      selectLobbyAvatar(0);
+      updateLobbyQRCode();
+
+      const bindHoldBtn = (id, keyName) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.addEventListener("pointerdown", () => (keys[keyName] = true));
+        btn.addEventListener("pointerup", () => (keys[keyName] = false));
+        btn.addEventListener("pointerleave", () => (keys[keyName] = false));
+        btn.addEventListener("pointercancel", () => (keys[keyName] = false));
+      };
+      bindHoldBtn("btn-steer-left", "left");
+      bindHoldBtn("btn-steer-right", "right");
+      bindHoldBtn("btn-gas", "up");
+      bindHoldBtn("btn-brake", "down");
+    });
+  </script>
+</body>
+</html>
