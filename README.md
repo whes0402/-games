@@ -17,6 +17,7 @@
 * 🏰 [3D 地下城迷宮競速尋寶 3d_25.html](https://whes0402.github.io/-games/3d_25.html)
 
 ## 🏥 健康科（健體第一單元）
+* 🏎️ **[健康王：3D跑跑卡丁車（萬用題庫版・跨房號成績監控） 3d_3 (6).html](https://whes0402.github.io/-games/3d_3%20(6).html)**
 * 🏎️ **[健康王：3D跑跑卡丁車（萬用題庫版） 3d_3.html](https://whes0402.github.io/-games/3d_3.html)**
 * ⚔️ **[健康王：卡牌對戰（遊戲王版） v3_2d (2).html](https://whes0402.github.io/-games/v3_2d%20(2).html)**
 * ⚔️ [健康王：卡牌對戰（國小健體第一單元） v3_2d (1).html](https://whes0402.github.io/-games/v3_2d%20(1).html)**
