@@ -26,6 +26,7 @@
 * 🏰 [寶可夢（健康第一單元）](https://whes0402.github.io/-games/code_artifact%20(1).html)
 
 ## 🕹️ 綜合 / 經典小遊戲
+* 🌀 **[3D 戰鬥陀螺大亂鬥（萬用題庫版） top3.html](https://whes0402.github.io/-games/top3.html)**
 * 🔴 [寶可夢收服與 3v3 寶貝球對戰版 3v3.html](https://whes0402.github.io/-games/3v3.html)
 * 🃏 [記憶翻牌 cards.html](https://whes0402.github.io/-games/cards.html)
 * 🐹 [打地鼠 mole.html](https://whes0402.github.io/-games/mole.html)
