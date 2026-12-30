@@ -10,6 +10,7 @@
 * 📖 [四上國語第十課（舊版）](https://whes0402.github.io/-games/lesson10.html)
 
 ## ⚡ 自然科（電路）
+* 🌀 **[3D 戰鬥陀螺大亂鬥（萬用題庫版） 3d(6).html](https://whes0402.github.io/-games/3d(6).html)**
 * 🔫 **[3D 迷宮第一人稱槍戰：3D跑跑卡丁車（新版） 3d_3 (2).html](https://whes0402.github.io/-games/3d_3%20(2).html)**
 * 🏎️ **[電路王：3D跑跑卡丁車（3圈道具賽版） 3d_3 (15).html](https://whes0402.github.io/-games/3d_3%20(15).html)**
 * ⚡ **[電路王：大富翁（極速競速版・連線修復最新） 44 (3).html](https://whes0402.github.io/-games/44%20(3).html)**
